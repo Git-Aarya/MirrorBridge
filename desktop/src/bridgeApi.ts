@@ -262,6 +262,8 @@ export const bridgeApi = {
         platform_note: "Launch native Windows MirrorBridge binary to enumerate paired Bluetooth phones.",
         active_device_id: null,
         active_device_name: null,
+        volume: 1.0,
+        muted: false,
         devices: [],
       };
     }
@@ -270,6 +272,14 @@ export const bridgeApi = {
 
   async connectBluetoothSink(deviceId: string, deviceName: string): Promise<string> {
     return invoke<string>("connect_bluetooth_sink", { deviceId, deviceName });
+  },
+
+  async setBluetoothSinkVolume(volume: number): Promise<BluetoothSinkStatus> {
+    return invoke<BluetoothSinkStatus>("set_bluetooth_sink_volume", { volume });
+  },
+
+  async setBluetoothSinkMuted(muted: boolean): Promise<BluetoothSinkStatus> {
+    return invoke<BluetoothSinkStatus>("set_bluetooth_sink_muted", { muted });
   },
 
   async disconnectBluetoothSink(): Promise<void> {

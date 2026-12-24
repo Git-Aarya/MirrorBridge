@@ -181,6 +181,8 @@ export interface BluetoothSinkStatus {
   platform_note: string;
   active_device_id: string | null;
   active_device_name: string | null;
+  volume: number;
+  muted: boolean;
   devices: BluetoothAudioDevice[];
 }
 

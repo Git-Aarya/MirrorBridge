@@ -27,6 +27,7 @@ interface Props {
   gateOpen: boolean;
   calibratingGate: boolean;
   btGuardActive: boolean;
+  btSinkMuted: boolean;
   captionsVisible: boolean;
   jitterMs: number;
   txPackets: number;
@@ -35,6 +36,7 @@ interface Props {
   onPatchConfig: (patch: Partial<BridgeConfig>) => void;
   onPttChange: (pressed: boolean) => void;
   onCalibrateGate: () => void;
+  onToggleBtMute: () => void;
   onToggleCaptions: () => void;
   onTestCaption: () => void;
   onRefreshDevices: () => void;
@@ -50,6 +52,7 @@ export const AudioConsole: React.FC<Props> = ({
   gateOpen,
   calibratingGate,
   btGuardActive,
+  btSinkMuted,
   captionsVisible,
   jitterMs,
   txPackets,
@@ -58,6 +61,7 @@ export const AudioConsole: React.FC<Props> = ({
   onPatchConfig,
   onPttChange,
   onCalibrateGate,
+  onToggleBtMute,
   onToggleCaptions,
   onTestCaption,
   onRefreshDevices,
@@ -79,13 +83,22 @@ export const AudioConsole: React.FC<Props> = ({
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           {btGuardActive && (
-            <span
-              className="cap-pill on"
-              title="Bluetooth Audio Guard is active: enforces noise gate >= 120 to prevent Bluetooth voice breakdown"
-            >
-              <Bluetooth size={10} style={{ display: "inline", marginRight: 4 }} />
-              BT Guard ≥120
-            </span>
+            <>
+              <button
+                className={`btn-sm ${btSinkMuted ? "btn-danger-solid" : "btn-ok"}`}
+                onClick={onToggleBtMute}
+                title="Mute or unmute only the Bluetooth audio coming from your phone"
+              >
+                {btSinkMuted ? <VolumeX size={11} /> : <Bluetooth size={11} />}
+                {btSinkMuted ? "BT Muted" : "Mute BT"}
+              </button>
+              <span
+                className="cap-pill on"
+                title="Bluetooth Audio Guard is active: enforces noise gate >= 120 to prevent Bluetooth voice breakdown"
+              >
+                BT Guard ≥120
+              </span>
+            </>
           )}
           <span className={`cap-pill ${ytIsolated ? "on" : ""}`}>
             <ShieldCheck size={10} style={{ display: "inline", marginRight: 4 }} />

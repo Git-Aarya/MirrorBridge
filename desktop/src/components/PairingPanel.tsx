@@ -9,6 +9,8 @@ import {
   Smartphone,
   Sparkles,
   Usb,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type {
   AdbStatus,
@@ -33,6 +35,8 @@ interface Props {
   onStopVirtualDisplay: (serial: string) => void;
   onRefreshBluetooth: () => void;
   onConnectBluetooth: (id: string, name: string) => void;
+  onSetBluetoothVolume: (volume: number) => void;
+  onSetBluetoothMuted: (muted: boolean) => void;
   onDisconnectBluetooth: () => void;
   onStartDirectLive: (req: DirectLiveStartRequest) => void;
   onStopDirectLive: () => void;
@@ -54,6 +58,8 @@ export const PairingPanel: React.FC<Props> = ({
   onStopVirtualDisplay,
   onRefreshBluetooth,
   onConnectBluetooth,
+  onSetBluetoothVolume,
+  onSetBluetoothMuted,
   onDisconnectBluetooth,
   onStartDirectLive,
   onStopDirectLive,
@@ -333,6 +339,46 @@ export const PairingPanel: React.FC<Props> = ({
                 </button>
               </div>
             </div>
+
+            {bluetooth?.supported && (
+              <div className="audio-channel">
+                <div className="channel-head">
+                  <div className="channel-title" style={{ color: bluetooth.muted ? "#fda4af" : "#22d3ee" }}>
+                    {bluetooth.muted ? <VolumeX size={14} color="#f43f5e" /> : <Volume2 size={14} />}
+                    Bluetooth Sink Volume
+                  </div>
+                  <button
+                    className={`btn-sm ${bluetooth.muted ? "btn-danger-solid" : "btn-ok"}`}
+                    onClick={() => onSetBluetoothMuted(!bluetooth.muted)}
+                    title="Mute or unmute only the incoming Bluetooth audio stream (other PC apps stay unaffected)"
+                  >
+                    {bluetooth.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                    {bluetooth.muted ? "BT Muted" : "Mute BT"}
+                  </button>
+                </div>
+
+                <div className="field">
+                  <label>
+                    Sink Output Level{" "}
+                    <span className="val">
+                      {bluetooth.muted ? "MUTED" : `${Math.round(bluetooth.volume * 100)}%`}
+                    </span>
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={bluetooth.volume}
+                    onChange={(e) => onSetBluetoothVolume(Number(e.target.value))}
+                  />
+                </div>
+
+                <div style={{ fontSize: 11, color: "var(--text-muted)", lineHeight: 1.4 }}>
+                  Controls only the Bluetooth audio routed from your phone — other PC audio stays untouched.
+                </div>
+              </div>
+            )}
 
             {bluetooth && bluetooth.devices.length > 0 ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

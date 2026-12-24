@@ -206,6 +206,7 @@ export const App: React.FC = () => {
             gateOpen={telemetry.gate_open}
             calibratingGate={telemetry.calibrating_gate}
             btGuardActive={telemetry.bt_echo_guard_active}
+            btSinkMuted={Boolean(bluetooth?.muted)}
             captionsVisible={telemetry.caption_overlay_visible}
             jitterMs={telemetry.jitter_buffer_ms}
             txPackets={telemetry.audio_tx_packets}
@@ -216,6 +217,12 @@ export const App: React.FC = () => {
             onCalibrateGate={async () => {
               await bridgeApi.calibrateNoiseGate();
               showToast("Calibrating noise floor for 2 seconds — stay quiet briefly...");
+            }}
+            onToggleBtMute={async () => {
+              const nextMuted = !Boolean(bluetooth?.muted);
+              const updated = await bridgeApi.setBluetoothSinkMuted(nextMuted);
+              setBluetooth(updated);
+              showToast(nextMuted ? "Bluetooth audio sink muted" : "Bluetooth audio sink unmuted");
             }}
             onToggleCaptions={toggleCaptions}
             onTestCaption={async () => {
@@ -282,6 +289,22 @@ export const App: React.FC = () => {
                 const msg = await bridgeApi.connectBluetoothSink(id, name);
                 showToast(msg);
                 refreshBluetooth();
+              } catch (err) {
+                showToast(String(err));
+              }
+            }}
+            onSetBluetoothVolume={async (volume) => {
+              try {
+                setBluetooth(await bridgeApi.setBluetoothSinkVolume(volume));
+              } catch (err) {
+                showToast(String(err));
+              }
+            }}
+            onSetBluetoothMuted={async (muted) => {
+              try {
+                const updated = await bridgeApi.setBluetoothSinkMuted(muted);
+                setBluetooth(updated);
+                showToast(muted ? "Bluetooth audio sink muted" : "Bluetooth audio sink unmuted");
               } catch (err) {
                 showToast(String(err));
               }

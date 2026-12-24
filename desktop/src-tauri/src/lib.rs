@@ -256,6 +256,30 @@ async fn connect_bluetooth_sink(
 }
 
 #[tauri::command]
+async fn set_bluetooth_sink_volume(
+    app: State<'_, ManagedApp>,
+    volume: f32,
+) -> Result<BluetoothSinkStatus, String> {
+    let bt = app.bluetooth.clone();
+    let bridge = app.bridge.clone();
+    tokio::task::spawn_blocking(move || bt.set_volume(&bridge, volume))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_bluetooth_sink_muted(
+    app: State<'_, ManagedApp>,
+    muted: bool,
+) -> Result<BluetoothSinkStatus, String> {
+    let bt = app.bluetooth.clone();
+    let bridge = app.bridge.clone();
+    tokio::task::spawn_blocking(move || bt.set_muted(&bridge, muted))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn disconnect_bluetooth_sink(app: State<'_, ManagedApp>) {
     app.bluetooth.disconnect(&app.bridge);
 }
@@ -333,6 +357,8 @@ pub fn run() {
             adb_stop_virtual_display,
             get_bluetooth_status,
             connect_bluetooth_sink,
+            set_bluetooth_sink_volume,
+            set_bluetooth_sink_muted,
             disconnect_bluetooth_sink,
             start_direct_live,
             stop_direct_live,
