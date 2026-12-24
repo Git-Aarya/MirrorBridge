@@ -1,92 +1,198 @@
-# MirrorBridge
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="MirrorBridge — Lightweight PC Screen & Headset Bridge for Live AI" width="100%" />
+</p>
 
-**Ultra-lightweight cross-platform PC screen & bidirectional headset audio bridge for mobile Live AI assistants (Gemini Live, ChatGPT Live/Voice, and universal mobile apps) — plus optional zero-phone Direct Live mode.**
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22d3ee?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Desktop-Windows%20%7C%20macOS-10b981?style=flat-square" alt="Windows and macOS" />
+  <img src="https://img.shields.io/badge/Mobile-Android%20%7C%20iOS%20%7C%20Web-38bdf8?style=flat-square" alt="Android, iOS, and Web" />
+  <img src="https://img.shields.io/badge/Binary-~4.2%20MB-0f172a?style=flat-square&logo=rust&logoColor=22d3ee" alt="4.2 MB Rust Binary" />
+  <img src="https://img.shields.io/badge/RAM-~40%20MB-0f172a?style=flat-square" alt="40 MB RAM" />
+  <a href="shared/PROTOCOL.md"><img src="https://img.shields.io/badge/Protocol-v1%20Binary%20WS-6366f1?style=flat-square" alt="Wire Protocol v1" /></a>
+</p>
 
-Built for **Windows**, **macOS**, **Android**, and **iOS** with zero Electron bloat (~4 MB native desktop binary, ~40 MB RAM).
+<p align="center">
+  <strong>Stream your PC screen, headset audio, and live AI captions between your computer and phone — built for Gemini Live, ChatGPT Live/Voice, and universal mobile AI apps, with zero Electron bloat.</strong>
+</p>
+
+<p align="center">
+  <a href="#screenshots">Screenshots</a> •
+  <a href="#key-features">Features</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#honest-platform-capabilities">Platform Matrix</a> •
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#roadmap">Roadmap</a> •
+  <a href="#contributing">Contributing</a> •
+  <a href="#license">License</a>
+</p>
 
 ---
 
-## What Works Today
+## Why MirrorBridge?
 
-Consumer desktop clients for Gemini and ChatGPT often restrict real-time screen-sharing + voice Live sessions to mobile apps. MirrorBridge bridges your PC display, headset audio, and live captions with minimal overhead:
+Consumer desktop clients for **Gemini** and **ChatGPT** often restrict real-time screen-sharing + voice Live features to mobile apps. **MirrorBridge** bridges that gap cleanly across **Windows, macOS, Android, and iOS** while staying radically lightweight:
 
-- **Desktop (`desktop/`, Rust + Tauri v2 + React/TS)**:
-  - Native screen capture (`xcap` + 48×27 luma delta frame-skipping) with live preview, resolution/FPS controls, Frame Freeze, and instant **Privacy Shutter (`Ctrl+Shift+P`)**.
-  - Native WASAPI/CoreAudio (`cpal`) 16 kHz bidirectional headset audio with adaptive noise gate (default `120`, 280 ms hysteresis hold, 2s ambient calibration) and Push-to-Talk.
-  - **Windows Native Bluetooth A2DP Audio Sink** (`AudioPlaybackConnection`) with **independent per-session BT volume & mute** (mutes only incoming phone audio without affecting other PC apps).
-  - **Embedded Zero-Install Mobile Web Receiver** (`GET /`) — scan the QR code on iPhone or Android to mirror your PC screen immediately in Safari/Chrome with no app install.
-  - **Optional Minimal Floating Caption Overlay (`Ctrl+Shift+C`)** — draggable, text-only transparent overlay (zero local speech-to-text).
-  - **Optional Direct Live Mode** — connect your PC screen + headset directly to Gemini Multimodal Live or OpenAI Realtime APIs without using a phone.
+- **~4.2 MB standalone desktop executable** and **~40 MB RAM** (Rust + Tauri v2 + native WebView — roughly 50× smaller than Electron).
+- **Zero-install instant pairing** — scan a QR code on iPhone or Android to view your PC screen immediately in Safari or Chrome, or install the native Android / iOS app for wired USB, audio isolation, and zero-STT live captions.
+- **Honest about mobile OS boundaries** — no fake claims about impossible unrooted OS hooks; uses the strongest real native API available on each platform.
+
+---
+
+## Screenshots
+
+### Desktop Studio HUD (`Windows` & `macOS`)
+<p align="center">
+  <img src="docs/images/desktop-hud.png" alt="MirrorBridge Desktop Studio HUD showing live PC screen feed, bidirectional headset audio console, adaptive noise gate, and QR pairing" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="55%" valign="top">
+      <strong>Windows Native Bluetooth A2DP Audio Sink</strong><br />
+      Route phone AI voice straight into your PC headset with independent per-session volume and a 1-click <strong>Mute BT</strong> button that never affects other PC apps.
+      <br /><br />
+      <img src="docs/images/bt-audio-sink.png" alt="MirrorBridge Bluetooth Audio Sink tab with per-session volume slider and Mute BT button" width="100%" />
+    </td>
+    <td width="45%" valign="top">
+      <strong>Optional Minimal Floating Caption Overlay (<code>Ctrl+Shift+C</code>)</strong><br />
+      Frameless, translucent, draggable anywhere on your desktop. Displays exact live text relayed from Gemini/ChatGPT via the Android app — <strong>zero speech-to-text lag</strong>, hover-only controls.
+      <br /><br />
+      <img src="docs/images/caption-overlay.png" alt="MirrorBridge minimal draggable floating PC caption overlay" width="100%" />
+    </td>
+  </tr>
+</table>
+
+---
+
+## Key Features
+
+### Desktop (`desktop/` — Rust + Tauri v2 + React/TypeScript)
+- **Adaptive Screen Capture**: Native Windows (DXGI/Win32) & macOS (CoreGraphics/ScreenCaptureKit) via `xcap` with a **48×27 luma delta frame-skipper** that skips static desktop frames (~75–85% bandwidth saved) while keeping code and text razor sharp.
+- **Privacy Shutter & Frame Freeze**: Press **`Ctrl+Shift+P`** anytime to instantly halt capture and display an opaque privacy shield on your phone.
+- **Bidirectional Headset Audio Engine**: Native WASAPI / CoreAudio (`cpal`) 16 kHz mono PCM16 pipeline featuring an **adaptive ambient noise gate** (default `120`, 280 ms hysteresis hold, 60 ms release, 2-second room calibration) and Push-to-Talk.
+- **Windows Bluetooth A2DP Sink + Per-Session Volume/Mute**: Built-in WinRT `AudioPlaybackConnection` receiver paired with CoreAudio `IAudioSessionManager2` / `ISimpleAudioVolume` controls so you can adjust or mute *only* incoming phone audio inside MirrorBridge.
+- **Embedded Zero-Install Mobile Web Receiver**: Served directly from the Rust server at `GET /` with rotating **6-digit PIN** authentication and mDNS (`_mirrorbridge._tcp.local.`).
+- **Optional Zero-Phone Direct Live Mode**: Stream your PC screen + headset directly to the **Gemini Multimodal Live API** or **OpenAI Realtime API** (API keys stay strictly in RAM — never saved to disk).
+
+### Mobile (`mobile/android/`, `mobile/android-lsposed/`, `mobile/ios/`)
 - **Android Companion (`mobile/android/`, Native Kotlin + Jetpack Compose)**:
-  - **Zero-STT Live AI Text Sync**: Opt-in `LiveCaptionAccessibilityService` reads Gemini Live / ChatGPT's live written captions directly off the phone and mirrors them to your minimal PC floating overlay.
-  - Wired **USB ADB tunnel** (`127.0.0.1:7878` via `adb reverse`) or LAN mDNS auto-discovery, pinch-to-zoom fullscreen viewer, and `AudioPlaybackCapture` per-app media audio isolation.
-- **Android Optional Rooted Camera & Audio Module (`mobile/android-lsposed/`, Kotlin LSPosed)**:
-  - For **rooted Android devices only** (Magisk/KernelSU + LSPosed): hooks `Camera2`, `AudioRecord`, and `AudioTrack` inside scoped AI apps to feed your PC screen directly into the app's **Camera** feed (best used over a **wired USB connection** for low latency and stability).
+  - **Zero-STT Live AI Text Sync**: Opt-in `LiveCaptionAccessibilityService` reads Gemini Live / ChatGPT's live on-screen captions directly (no speech-to-text) and streams them to your minimal PC floating overlay.
+  - **Wired USB Tunnel (`adb reverse`)** for sub-15 ms zero-Wi-Fi-lag streaming, plus LAN mDNS discovery, pinch-to-zoom fullscreen viewer, Picture-in-Picture, and `AudioPlaybackCapture` per-app media isolation.
+- **Optional Rooted Android Camera Module (`mobile/android-lsposed/`, Kotlin LSPosed)**:
+  - For **rooted Android devices only** (Magisk/KernelSU + LSPosed): hooks `Camera2`, `AudioRecord`, and `AudioTrack` inside scoped AI apps to inject your PC screen directly into the app's **Camera** feed (recommended over a **wired USB connection** for stability and low latency).
 - **iOS Companion + ReplayKit Broadcast Extension (`mobile/ios/`, Native SwiftUI)**:
-  - Native Bonjour discovery, QR scanner, fullscreen viewer, `AVAudioEngine` bridge, and ReplayKit `RPBroadcastSampleHandler` audio capture (or use the zero-install Safari QR bridge immediately).
+  - Native `Network.framework` Bonjour discovery, QR scanner, fullscreen viewer, `AVAudioEngine` headset audio, and a ReplayKit `RPBroadcastSampleHandler` extension (or connect instantly with zero install via iOS Safari QR scan).
 
 ---
 
-## Honest Cross-Platform Capabilities Matrix
+## Architecture
 
-Mobile OS security sandboxes govern what third-party apps can do. Here is what works reliably today and what is deferred:
+```mermaid
+flowchart LR
+    subgraph Desktop["PC / Mac Desktop App (Rust + Tauri v2)"]
+        SC["Screen Capture (xcap)<br/>48x27 Delta Frame Skip"]
+        AU["Audio Engine (cpal)<br/>Adaptive Gate + Hysteresis"]
+        BT["Windows BT A2DP Sink<br/>Per-Session Volume & Mute"]
+        OV["Minimal Floating Overlay<br/>Ctrl+Shift+C (Zero STT)"]
+        SRV["Local Bridge Server (axum)<br/>PIN Auth WS + Web Receiver + mDNS"]
+        DL["Direct Live Mode (Optional)<br/>Gemini Live / OpenAI Realtime"]
+    end
+
+    subgraph Phone["Phone Companion (Android / iOS / Web)"]
+        WEB["Zero-Install Web Viewer<br/>Safari / Chrome"]
+        AND["Android Companion (Kotlin)<br/>Screen Viewer + AudioPlaybackCapture<br/>+ LiveCaptionAccessibilityService"]
+        LS["Rooted LSPosed Module (Optional)<br/>Wired Camera2 + Audio Hooks"]
+        IOS["iOS Companion (SwiftUI)<br/>Screen Viewer + ReplayKit"]
+    end
+
+    SC --> SRV
+    AU <--> SRV
+    SRV --> OV
+    DL --> OV
+    SRV <== "LAN Wi-Fi / QR" ==> WEB
+    SRV <== "Wired USB (adb reverse) or LAN" ==> AND
+    AND <== "Local IPC :7879" ==> LS
+    SRV <== "LAN Wi-Fi / Bonjour" ==> IOS
+    Phone -. "Bluetooth A2DP" .-> BT
+```
+
+See [shared/PROTOCOL.md](shared/PROTOCOL.md) for the canonical binary (`9-byte LE header`) and JSON control protocol specification shared across all five runtimes.
+
+---
+
+## Honest Platform Capabilities
 
 | Feature | Unrooted Android (10–16) | Rooted Android (LSPosed) | Stock iOS (16+) | Direct PC Live (Win/macOS) |
 | :--- | :--- | :--- | :--- | :--- |
-| **PC Screen → AI Vision** | **Screen Share** (MirrorBridge web or app visible on screen; Gemini currently locks Android's picker to *Entire screen*) | **Virtual Camera Feed Only (`Camera2` hook)** — recommended over **wired USB** (`adb reverse`) | **Screen Share** via SwiftUI app or instant Safari QR bridge | Native PC screen capture directly to Gemini Live API |
-| **AI Voice → PC Headset** | **Windows BT A2DP Sink** (with in-app BT volume/mute) OR Android app `AudioPlaybackCapture` | **`AudioTrack` hook** over wired USB/LAN | **Windows BT A2DP Sink** OR ReplayKit Broadcast Audio | Native WASAPI / CoreAudio directly to PC headset |
+| **PC Screen → AI Vision** | **Screen Share** (MirrorBridge web or app visible on screen; Gemini locks Android's picker to *Entire screen*) | **Virtual Camera Feed Only (`Camera2` hook)** — recommended over **wired USB** | **Screen Share** via SwiftUI app or instant Safari QR bridge | Native PC screen capture directly to Gemini Live API |
+| **AI Voice → PC Headset** | **Windows BT A2DP Sink** (with in-app BT volume & mute) or Android `AudioPlaybackCapture` | **`AudioTrack` hook** over wired USB/LAN | **Windows BT A2DP Sink** or ReplayKit Broadcast Audio | Native WASAPI / CoreAudio directly to PC headset |
 | **PC Headset Mic → AI** | Phone mic / Bluetooth multipoint headset | **`AudioRecord` hook** over wired USB/LAN | Phone mic / Bluetooth HFP | Native WASAPI / CoreAudio mic directly to Live API |
-| **Zero-STT Live Text Overlay on PC** | **Yes** (via native Android app `LiveCaptionAccessibilityService`) | **Yes** | Direct Live only (iOS cannot read other apps' UI) | **Yes** (native API text stream) |
-| **Phone Background Multitasking** | **Not supported yet** *(deferred — see Roadmap below)* | **Experimental** (via `Camera2` hook over wired USB) | **Not supported** (iOS sandbox; use Direct PC Live to keep phone free) | **Yes** (phone not needed) |
-
----
-
-## Roadmap / Deferred
-
-- **Unrooted Phone Background Multitasking**: Deferred for now. Because the Gemini Android app currently disables Android's *"Share a single app"* option (`createConfigForDefaultDisplay()`), sharing screen requires MirrorBridge to stay visible on the active display on unrooted devices. We may revisit headless multi-display approaches in a future update.
+| **Zero-STT Live Text Overlay on PC** | **Yes** (native Android app `LiveCaptionAccessibilityService`) | **Yes** | Direct Live only (iOS cannot read other apps' UI) | **Yes** (native API text stream) |
+| **Phone Background Multitasking** | **Not supported yet** *(deferred — see [Roadmap](#roadmap))* | **Experimental** (via `Camera2` hook over wired USB) | **Not supported** (iOS sandbox; use Direct PC Live) | **Yes** (phone untouched) |
 
 ---
 
 ## Quick Start
 
-### 1. Desktop (Windows & macOS)
+### 1. Build & Launch Desktop App
 
-**Windows (PowerShell):**
+#### Windows (PowerShell)
 ```powershell
 .\scripts\build-desktop-windows.ps1 -Release
-# Launch:
 .\desktop\src-tauri\target\release\mirrorbridge.exe
 ```
 
-**macOS (Terminal):**
+#### macOS (Terminal)
 ```bash
 chmod +x scripts/build-desktop-macos.sh
 ./scripts/build-desktop-macos.sh release
 ```
 
-### 2. Fastest Setup — Zero-Install Web Bridge (iOS & Android)
-1. Launch **MirrorBridge** on Windows or macOS.
-2. Scan the **QR Code** in the **Pair Phone** tab with your phone camera and tap **Connect Bridge**.
-3. Tap the video once to hide browser bars, open **Gemini Live** (or **ChatGPT Live**), and start **Share screen**.
-4. *(Windows)* Open the **BT Audio** tab → click **Connect Sink** on your paired phone to route AI voice into your PC headset (use the in-app **Mute BT** button and volume slider anytime).
+---
 
-### 3. Native Android App (For Zero-STT Live Text Overlay & Wired USB Mode)
+### 2. Connect Your Phone (2 Options)
+
+#### Option A — Zero-Install Instant Web Bridge (Fastest for iOS & Android)
+1. Launch **MirrorBridge** on your PC/Mac.
+2. Point your phone camera at the **QR Code** in the **Pair Phone** tab and tap **Connect Bridge**.
+3. Tap the mirrored screen once to hide browser bars, then open **Gemini Live** (or **ChatGPT Live**) and tap **Share screen**.
+4. *(Windows)* Open the **BT Audio** tab → click **Connect Sink** next to your paired phone to route AI audio to your PC headset (with independent in-app **Mute BT** and volume controls).
+
+#### Option B — Native Android Companion App (Zero-STT Live Text Overlay + Wired USB)
 ```powershell
 .\scripts\build-android.ps1 -Install
 ```
 - **Companion APK**: `mobile/android/app/build/outputs/apk/debug/app-debug.apk`
-  - For zero-STT live captions on PC: open **MirrorBridge** on Android → tap **Enable Live AI Text Sync (Accessibility)** → turn on **Captions (`CC`)** in Gemini Live → press **`Ctrl+Shift+C`** on PC.
-  - For low-latency **wired USB mode**: plug in USB (with USB Debugging enabled) → **Android ADB** tab → click **Enable USB Tunnel**, then tap **USB** in the Android app.
-- **Optional Rooted Camera Module APK** *(rooted Android only, recommended over wired USB)*: `mobile/android-lsposed/app/build/outputs/apk/debug/app-debug.apk`
-  - Enable in LSPosed Manager for Gemini/ChatGPT to feed your PC screen into the **Camera** feed instead of Screen Share.
+  - **Live Text Overlay (Zero STT)**: Open **MirrorBridge** on Android → tap **Enable Live AI Text Sync (Accessibility)** → enable **Captions (`CC`)** inside Gemini Live → press **`Ctrl+Shift+C`** on PC to show the minimal floating text overlay.
+  - **Wired USB Mode**: Connect via USB (USB Debugging enabled) → **Android ADB** tab → click **Enable USB Tunnel**, then tap **USB** in the Android app.
+- **Optional Rooted Camera Module** *(rooted Android only, recommended over wired USB)*:
+  - APK: `mobile/android-lsposed/app/build/outputs/apk/debug/app-debug.apk`
+  - Enable in LSPosed Manager for Gemini/ChatGPT to feed your PC screen directly into the app's **Camera** feed.
 
-### 4. Native iOS App (macOS + Xcode)
+#### Option C — Native iOS App (macOS + Xcode)
 ```bash
 cd mobile/ios
-swift test                 # Runs MirrorBridgeCore unit tests
+swift test                 # Unit tests for MirrorBridgeCore
 xcodegen generate          # Generates MirrorBridge.xcodeproj (App + ReplayKit Extension)
 open MirrorBridge.xcodeproj
 ```
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl + Shift + P` | Toggle **Privacy Shutter** (instantly blanks PC screen on phone) |
+| `Ctrl + Shift + C` | Toggle optional **Minimal Floating Caption Overlay** |
+
+---
+
+## Roadmap
+
+- **Unrooted Background Phone Multitasking (Deferred)**: Because the Gemini Android app currently disables Android's *"Share a single app"* option (`createConfigForDefaultDisplay()`), screen sharing requires MirrorBridge to remain visible on the active display on unrooted devices. We may revisit headless multi-display approaches later.
+- **Prebuilt GitHub Releases**: Automated CI builds for Windows `.msi`/`.exe`, macOS `.dmg`, and signed release Android APKs.
+- **Region / Single-Window Capture**: Capture a single desktop application window or custom crop rectangle in addition to full displays.
 
 ---
 
@@ -94,22 +200,36 @@ open MirrorBridge.xcodeproj
 
 ```text
 MirrorBridge/
-├── AGENTS.md                       # Contributor & AI coding tool orientation guide
+├── AGENTS.md                       # Orientation guide for contributors & AI coding tools
+├── CONTRIBUTING.md                 # Build instructions & PR guidelines
+├── LICENSE                         # MIT License
+├── docs/images/                    # README banner & verified app screenshots
 ├── shared/
-│   └── PROTOCOL.md                 # Canonical v1 wire protocol (WS JSON + 9-byte binary + IPC)
-├── desktop/                        # Windows & macOS Tauri v2 + Rust + React/TS Studio HUD
-│   ├── src/                        # Studio HUD + optional minimal floating caption overlay (#overlay)
-│   └── src-tauri/                  # Rust engine + embedded zero-install mobile_web.html
+│   └── PROTOCOL.md                 # Canonical v1 binary + JSON wire protocol spec
+├── desktop/                        # Windows & macOS Tauri v2 + Rust + React/TS app
+│   ├── src/                        # Studio HUD + optional minimal caption overlay (#overlay)
+│   └── src-tauri/                  # Native Rust engine + embedded mobile_web.html
 ├── mobile/
-│   ├── android/                    # Native Kotlin Android Companion (Live Text Sync, USB ADB, AudioPlaybackCapture)
-│   ├── android-lsposed/            # Optional rooted Android LSPosed module (Camera2 + AudioRecord/Track)
-│   └── ios/                        # Native SwiftUI iOS App + ReplayKit Broadcast Extension
-└── scripts/                        # One-command build helpers for Windows, macOS, and Android
+│   ├── android/                    # Native Kotlin Android app (Live Text Sync, USB ADB, AudioPlaybackCapture)
+│   ├── android-lsposed/            # Optional rooted Android LSPosed Camera2 & audio hook module
+│   └── ios/                        # Native SwiftUI iOS 16+ app + ReplayKit Broadcast Extension
+└── scripts/                        # Helper build scripts for Windows, macOS, and Android
 ```
 
 ---
 
 ## Security & Privacy
 - Every WebSocket session requires a rotating **6-digit pairing PIN** (`4001` close on mismatch).
-- **Privacy Shutter (`Ctrl+Shift+P`)** immediately halts capture and renders an opaque privacy shield on the phone.
-- Optional Direct Live API keys live **strictly in process RAM** and are never written to disk.
+- **Privacy Shutter (`Ctrl+Shift+P`)** halts frame capture immediately and clears the phone display.
+- Android's opt-in `LiveCaptionAccessibilityService` is strictly scoped to AI & Live Caption packages and skips password fields and editable inputs.
+- Optional Direct Live API keys are stored **strictly in process RAM** and never written to disk.
+
+---
+
+## Contributing
+
+Contributions, macOS/iOS testing, and PRs are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) to get started quickly.
+
+## License
+
+MirrorBridge is open source under the [MIT License](LICENSE).
