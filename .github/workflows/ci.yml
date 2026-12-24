@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  desktop-windows:
+    name: Desktop (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Build frontend
+        working-directory: desktop
+        run: npm ci && npm run build
+      - name: Run Rust tests
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+
+  desktop-macos-and-ios:
+    name: Desktop (macOS) & iOS Core
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Build frontend
+        working-directory: desktop
+        run: npm ci && npm run build
+      - name: Run Rust tests (macOS)
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+      - name: Run iOS MirrorBridgeCore Swift tests
+        working-directory: mobile/ios
+        run: swift test
+
+  android:
+    name: Android Companion & LSPosed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14"
+      - name: Test & build Android Companion
+        working-directory: mobile/android
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - name: Test & build Android LSPosed Module
+        working-directory: mobile/android-lsposed
+        run: gradle testDebugUnitTest assembleDebug --no-daemon

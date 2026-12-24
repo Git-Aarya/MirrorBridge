@@ -3,12 +3,12 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22d3ee?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Desktop-Windows%20%7C%20macOS-10b981?style=flat-square" alt="Windows and macOS" />
-  <img src="https://img.shields.io/badge/Mobile-Android%20%7C%20iOS%20%7C%20Web-38bdf8?style=flat-square" alt="Android, iOS, and Web" />
+  <a href="https://github.com/Git-Aarya/MirrorBridge/releases/latest"><img src="https://img.shields.io/github/v/release/Git-Aarya/MirrorBridge?style=flat-square&color=22d3ee&label=Download" alt="Latest Release" /></a>
+  <a href="https://github.com/Git-Aarya/MirrorBridge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Git-Aarya/MirrorBridge/ci.yml?style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Desktop-Windows%20%7C%20macOS-0f172a?style=flat-square" alt="Windows and macOS" />
+  <img src="https://img.shields.io/badge/Mobile-Android%20%7C%20iOS%20%7C%20Web-0f172a?style=flat-square" alt="Android, iOS, and Web" />
   <img src="https://img.shields.io/badge/Binary-~4.2%20MB-0f172a?style=flat-square&logo=rust&logoColor=22d3ee" alt="4.2 MB Rust Binary" />
-  <img src="https://img.shields.io/badge/RAM-~40%20MB-0f172a?style=flat-square" alt="40 MB RAM" />
-  <a href="shared/PROTOCOL.md"><img src="https://img.shields.io/badge/Protocol-v1%20Binary%20WS-6366f1?style=flat-square" alt="Wire Protocol v1" /></a>
 </p>
 
 <p align="center">
@@ -16,15 +16,29 @@
 </p>
 
 <p align="center">
+  <a href="#download">Download</a> •
   <a href="#screenshots">Screenshots</a> •
   <a href="#key-features">Features</a> •
   <a href="#architecture">Architecture</a> •
   <a href="#honest-platform-capabilities">Platform Matrix</a> •
-  <a href="#quick-start">Quick Start</a> •
-  <a href="#roadmap">Roadmap</a> •
-  <a href="#contributing">Contributing</a> •
+  <a href="#build-from-source">Build</a> •
   <a href="#license">License</a>
 </p>
+
+---
+
+## Download
+
+Grab prebuilt packages directly from the [**Latest GitHub Release**](https://github.com/Git-Aarya/MirrorBridge/releases/latest) — no Rust, Node, or Android Studio required:
+
+| Platform | Package | What to Pick |
+| :--- | :--- | :--- |
+| **Windows (Portable)** | `MirrorBridge-*-windows-x64-portable.exe` | **Recommended** — single ~4.2 MB `.exe`, zero install |
+| **Windows (Installer)** | `MirrorBridge-*-windows-x64-setup.exe` / `.msi` | Standard Start Menu installer |
+| **macOS (Apple Silicon & Intel)** | `MirrorBridge-*-macos-universal.dmg` | Universal binary for M1–M4 and Intel Macs |
+| **Android Companion** | `MirrorBridge-*-android-companion.apk` | For **zero-STT live PC captions**, wired USB mode, & audio isolation *(or skip installing and scan the QR code in Chrome)* |
+| **Android Rooted Camera** | `MirrorBridge-*-android-lsposed-rooted.apk` | *Optional, rooted Android only* — `Camera2` virtual camera feed over wired USB |
+| **iOS (iPhone / iPad)** | Zero-install QR scan in Safari *(or `*-ios-xcode-source.zip`)* | Instant web viewer via QR code, or build the native SwiftUI app in Xcode |
 
 ---
 
@@ -132,9 +146,9 @@ See [shared/PROTOCOL.md](shared/PROTOCOL.md) for the canonical binary (`9-byte L
 
 ---
 
-## Quick Start
+## Build from Source
 
-### 1. Build & Launch Desktop App
+### 1. Desktop App (Windows & macOS)
 
 #### Windows (PowerShell)
 ```powershell
