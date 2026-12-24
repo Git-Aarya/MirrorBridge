@@ -23,9 +23,17 @@
       margin: 0; padding: 0; width: 100%; height: 100%;
       background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-      overflow: hidden;
+      overflow: hidden; overscroll-behavior: none;
     }
-    #app { display: flex; flex-direction: column; height: 100%; width: 100%; }
+    /* dvh follows Safari's collapsing toolbars; 100% is the fallback for older browsers */
+    #app { display: flex; flex-direction: column; height: 100%; height: 100dvh; width: 100%; }
+    #fsVideo { position: absolute; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; }
+    #notice {
+      position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 30;
+      width: max-content; max-width: 88%; padding: 10px 14px; border-radius: 10px; display: none;
+      background: rgba(16,23,34,0.95); border: 1px solid var(--border); font-size: 13px; line-height: 1.4;
+      text-align: center;
+    }
     header {
       display: flex; align-items: center; justify-content: space-between;
       padding: max(10px, env(safe-area-inset-top)) 14px 10px;
@@ -103,6 +111,8 @@
 
     <main id="stage">
       <img id="screenImg" alt="PC Screen Feed" />
+      <video id="fsVideo" muted playsinline></video>
+      <div id="notice" role="status"></div>
       <div id="shutter">
         <div style="font-size:28px;margin-bottom:8px">&#128274;</div>
         <div style="font-weight:700;font-size:16px;margin-bottom:4px">Privacy Shutter Active</div>
@@ -168,6 +178,8 @@
     let rttMs = 0;
     let chromeHidden = false;
     let wakeLock = null;
+    let gotFrame = false;
+    let noFrameTimer = 0;
 
     setInterval(() => {
       fpsDisplay = framesInSec;
@@ -280,14 +292,121 @@
       btnFit.textContent = isFill ? "Fit: Cover" : "Fit: Contain";
     });
 
-    btnFullscreen.addEventListener("click", () => {
-      const el = document.documentElement;
-      if (!document.fullscreenElement && el.requestFullscreen) {
-        el.requestFullscreen().catch(() => {});
-      } else if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
+    // --- Fullscreen -------------------------------------------------------------------------
+    // Android, iPad and desktop browsers can make the page itself fullscreen. iPhone Safari only
+    // allows it for <video>, so there the frames are also drawn to a canvas that feeds a video.
+    // If neither works, hide our own controls so the picture gets all the space Safari gives us.
+    const rootEl = document.documentElement;
+    const requestPageFullscreen = rootEl.requestFullscreen || rootEl.webkitRequestFullscreen;
+    const exitPageFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
+    const pageFullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+    // iPhone browsers may expose the page API and still refuse it, so keep the video ready there too.
+    const isIPhone = /iPhone|iPod/i.test(navigator.userAgent);
+    const isStandalone = navigator.standalone === true ||
+      window.matchMedia("(display-mode: standalone)").matches;
+
+    const fsVideo = document.getElementById("fsVideo");
+    const noticeEl = document.getElementById("notice");
+    let fsCanvas = null;
+    let noticeTimer = 0;
+
+    function showNotice(text, ms = 6000) {
+      noticeEl.textContent = text;
+      noticeEl.style.display = "block";
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => { noticeEl.style.display = "none"; }, ms);
+    }
+
+    // Must be called from a tap so Safari allows playback.
+    function prepareVideoFullscreen() {
+      if ((requestPageFullscreen && !isIPhone) || fsCanvas || !fsVideo.webkitEnterFullscreen) return;
+      const canvas = document.createElement("canvas");
+      if (!canvas.captureStream) return;
+      canvas.width = 1280;
+      canvas.height = 720;
+      canvas.getContext("2d").fillRect(0, 0, canvas.width, canvas.height);
+      fsCanvas = canvas;
+      fsVideo.srcObject = canvas.captureStream();
+      fsVideo.play().catch(() => {});
+    }
+
+    function drawVideoFrame() {
+      if (!fsCanvas || !screenImg.naturalWidth) return;
+      if (fsCanvas.width !== screenImg.naturalWidth || fsCanvas.height !== screenImg.naturalHeight) {
+        fsCanvas.width = screenImg.naturalWidth;
+        fsCanvas.height = screenImg.naturalHeight;
       }
+      const ctx = fsCanvas.getContext("2d");
+      if (shutterEl.classList.contains("active")) {
+        ctx.fillStyle = "#070b11";
+        ctx.fillRect(0, 0, fsCanvas.width, fsCanvas.height);
+      } else {
+        ctx.drawImage(screenImg, 0, 0);
+      }
+    }
+    screenImg.addEventListener("load", drawVideoFrame);
+    new MutationObserver(drawVideoFrame).observe(shutterEl, { attributes: true, attributeFilter: ["class"] });
+    // Safari may pause the video when leaving fullscreen; keep it ready for the next tap.
+    fsVideo.addEventListener("webkitendfullscreen", () => { fsVideo.play().catch(() => {}); });
+
+    // There is nothing to pause in a live view, and a paused picture looks like a frozen connection.
+    fsVideo.addEventListener("pause", () => {
+      if (fsVideo.webkitDisplayingFullscreen) fsVideo.play().catch(() => {});
     });
+
+    // Turning the phone sideways gives the picture the whole page without a tap.
+    const phoneLandscape = window.matchMedia("(orientation: landscape) and (max-height: 500px)");
+    let hiddenByRotation = false;
+    function onRotate() {
+      if (bottomBar.style.display === "none" || pageFullscreenElement()) return;
+      if (phoneLandscape.matches && !chromeHidden) {
+        setChromeHidden(true);
+        hiddenByRotation = true;
+      } else if (!phoneLandscape.matches && hiddenByRotation) {
+        setChromeHidden(false);
+        hiddenByRotation = false;
+      }
+    }
+    phoneLandscape.addEventListener("change", onRotate);
+
+    function useCleanView() {
+      setChromeHidden(true);
+      showNotice(isStandalone
+        ? "Tap the screen to show controls."
+        : "Tap the screen to show controls. To remove the browser's bars, tap Share, then Add to Home Screen, and open MirrorBridge from there.");
+    }
+
+    function enterVideoFullscreen() {
+      prepareVideoFullscreen();
+      drawVideoFrame();
+      try {
+        if (!fsCanvas || !fsVideo.webkitSupportsFullscreen) throw new Error("video fullscreen unavailable");
+        fsVideo.webkitEnterFullscreen();
+      } catch (_) {
+        useCleanView();
+      }
+    }
+
+    function enterFullscreen() {
+      if (isStandalone && !requestPageFullscreen) { useCleanView(); return; }
+      if (!requestPageFullscreen) { enterVideoFullscreen(); return; }
+      let result;
+      try { result = requestPageFullscreen.call(rootEl); } catch (_) { enterVideoFullscreen(); return; }
+      setChromeHidden(true);
+      if (result && result.catch) result.catch(enterVideoFullscreen);
+    }
+
+    btnFullscreen.addEventListener("click", () => {
+      if (pageFullscreenElement()) exitPageFullscreen.call(document);
+      else enterFullscreen();
+    });
+    function onFullscreenChange() {
+      const on = Boolean(pageFullscreenElement());
+      btnFullscreen.textContent = on ? "Exit Fullscreen" : "Fullscreen";
+      if (!on) setChromeHidden(false);
+    }
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
     btnDisconnect.addEventListener("click", () => {
       if (ws) ws.close();
@@ -302,6 +421,7 @@
       errorBox.textContent = "";
       ensureAudioCtx();
       requestWakeLock();
+      prepareVideoFullscreen();
 
       const proto = location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${proto}://${location.host}/ws`);
@@ -335,6 +455,14 @@
             connectCard.style.display = "none";
             screenImg.style.display = "block";
             bottomBar.style.display = "flex";
+            onRotate();
+            gotFrame = false;
+            clearTimeout(noFrameTimer);
+            noFrameTimer = setTimeout(() => {
+              if (!gotFrame && !shutterEl.classList.contains("active")) {
+                showNotice("No picture from the computer yet. On a Mac, check that MirrorBridge is allowed under Screen & System Audio Recording.", 15000);
+              }
+            }, 4000);
             shutterEl.classList.toggle("active", Boolean(msg.config && msg.config.shutter_active));
           } else if (msg.type === "auth_err") {
             statusDot.className = "dot err";
@@ -362,12 +490,17 @@
           if (lastObjectUrl) URL.revokeObjectURL(lastObjectUrl);
           lastObjectUrl = url;
           framesInSec++;
+          if (!gotFrame) { gotFrame = true; noticeEl.style.display = "none"; }
         } else if (msgType === MSG_AUDIO_PC_MIC) {
           playPcm16(payload);
         }
       };
 
       ws.onclose = () => {
+        clearTimeout(noFrameTimer);
+        noticeEl.style.display = "none";
+        if (pageFullscreenElement()) exitPageFullscreen.call(document);
+        if (fsVideo.webkitDisplayingFullscreen) fsVideo.webkitExitFullscreen();
         statusDot.className = "dot err";
         statsPill.textContent = "DISCONNECTED";
         screenImg.style.display = "none";
