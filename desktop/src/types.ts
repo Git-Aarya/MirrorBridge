@@ -32,21 +32,12 @@ export interface CaptionOverlaySettings {
   visible: boolean;
   font_size: "sm" | "md" | "lg" | string;
   opacity: number;
-  stt_mode: "local_windows" | "gemini_stt" | "relay_only" | string;
   locked: boolean;
-  show_waveform: boolean;
 }
 
 export interface CaptionSnapshot {
   settings: CaptionOverlaySettings;
   entries: CaptionEntry[];
-  ai_speaking: boolean;
-  user_speaking: boolean;
-  loopback_rms: number;
-  mic_rms: number;
-  stt_active: boolean;
-  stt_status: string;
-  has_stt_api_key: boolean;
 }
 
 export interface ClientCapabilities {

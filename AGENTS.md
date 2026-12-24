@@ -24,10 +24,10 @@ MirrorBridge/
 │           ├── server.rs           # axum HTTP/WS server, 6-digit PIN auth, QR SVG, mDNS
 │           ├── adb.rs              # ADB device scan, USB reverse tunnel, Android virtual display launcher
 │           ├── bluetooth.rs        # Windows WinRT AudioPlaybackConnection A2DP sink + macOS fallback
-│           ├── captions.rs         # Optional always-on-top floating overlay window + WASAPI loopback STT
+│           ├── captions.rs         # Optional minimal draggable floating caption overlay window (zero-STT)
 │           └── direct_live.rs      # Optional zero-phone Gemini Multimodal Live & OpenAI Realtime client
 ├── mobile/
-│   ├── android/                    # Native Kotlin + Compose companion (AudioPlaybackCapture YouTube exclusion, PiP, IPC)
+│   ├── android/                    # Native Kotlin + Compose companion (AudioPlaybackCapture, LiveCaptionAccessibilityService, PiP, IPC)
 │   ├── android-lsposed/            # Optional rooted Android LSPosed module (Camera2 + AudioRecord + AudioTrack hooks)
 │   └── ios/                        # Native SwiftUI iOS 16+ app + ReplayKit Broadcast Extension (XcodeGen + SwiftPM)
 └── scripts/                        # Helper build scripts for Windows, macOS, and Android

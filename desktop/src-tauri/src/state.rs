@@ -134,10 +134,8 @@ pub struct CaptionEntry {
 pub struct CaptionOverlaySettings {
     pub visible: bool,
     pub font_size: String, // "sm" | "md" | "lg"
-    pub opacity: f32,      // 0.55..=1.0
-    pub stt_mode: String,  // "local_windows" | "gemini_stt" | "relay_only"
+    pub opacity: f32,      // 0.45..=0.95
     pub locked: bool,
-    pub show_waveform: bool,
 }
 
 impl Default for CaptionOverlaySettings {
@@ -145,14 +143,8 @@ impl Default for CaptionOverlaySettings {
         Self {
             visible: false,
             font_size: "md".to_string(),
-            opacity: 0.9,
-            stt_mode: if cfg!(target_os = "windows") {
-                "local_windows".to_string()
-            } else {
-                "relay_only".to_string()
-            },
+            opacity: 0.78,
             locked: false,
-            show_waveform: true,
         }
     }
 }
@@ -161,13 +153,6 @@ impl Default for CaptionOverlaySettings {
 pub struct CaptionSnapshot {
     pub settings: CaptionOverlaySettings,
     pub entries: Vec<CaptionEntry>,
-    pub ai_speaking: bool,
-    pub user_speaking: bool,
-    pub loopback_rms: f32,
-    pub mic_rms: f32,
-    pub stt_active: bool,
-    pub stt_status: String,
-    pub has_stt_api_key: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -225,13 +210,10 @@ pub struct BridgeState {
     pub connected_client: RwLock<Option<ConnectedClientInfo>>,
     pub direct_live: RwLock<DirectLiveStatus>,
 
-    // Floating caption overlay state & optional RAM-only STT key
+    // Floating caption overlay state (populated directly from Android app / Direct Live text)
     pub caption_settings: RwLock<CaptionOverlaySettings>,
     pub captions: RwLock<VecDeque<CaptionEntry>>,
     pub caption_seq: AtomicU64,
-    pub stt_active: AtomicBool,
-    pub stt_status: RwLock<String>,
-    pub stt_api_key: RwLock<Option<String>>,
 
     // Broadcast channels for media & control
     pub video_tx: broadcast::Sender<Arc<Vec<u8>>>,
@@ -310,9 +292,6 @@ impl BridgeState {
             caption_settings: RwLock::new(CaptionOverlaySettings::default()),
             captions: RwLock::new(VecDeque::with_capacity(MAX_CAPTION_ENTRIES)),
             caption_seq: AtomicU64::new(1),
-            stt_active: AtomicBool::new(false),
-            stt_status: RwLock::new("Overlay hidden".to_string()),
-            stt_api_key: RwLock::new(None),
             video_tx,
             pc_mic_tx,
             direct_mic_tx,
@@ -442,24 +421,9 @@ impl BridgeState {
     }
 
     pub fn caption_snapshot(&self) -> CaptionSnapshot {
-        let spk = self.get_speaker_rms();
-        let loop_rms = self.get_loopback_rms();
-        let mic = self.get_mic_rms();
         CaptionSnapshot {
             settings: self.caption_settings.read().clone(),
             entries: self.captions.read().iter().cloned().collect(),
-            ai_speaking: spk > 0.015 || loop_rms > 0.014,
-            user_speaking: self.gate_open.load(Ordering::Relaxed) && mic > 0.015,
-            loopback_rms: loop_rms.max(spk),
-            mic_rms: mic,
-            stt_active: self.stt_active.load(Ordering::Relaxed),
-            stt_status: self.stt_status.read().clone(),
-            has_stt_api_key: self
-                .stt_api_key
-                .read()
-                .as_ref()
-                .map(|k| !k.trim().is_empty())
-                .unwrap_or(false),
         }
     }
 

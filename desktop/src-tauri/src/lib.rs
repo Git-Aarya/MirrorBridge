@@ -15,7 +15,7 @@ use adb::{
 use audio::{list_audio_devices, AudioController, AudioDevicesResponse};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use bluetooth::{BluetoothSinkManager, BluetoothSinkStatus};
-use captions::{set_overlay_visibility, CaptionController};
+use captions::set_overlay_visibility;
 use capture::{list_monitors, spawn_capture_loop, MonitorInfo};
 use direct_live::{DirectLiveController, DirectLiveStartRequest};
 use serde::{Deserialize, Serialize};
@@ -32,7 +32,6 @@ pub struct ManagedApp {
     pub bridge: Arc<BridgeState>,
     pub audio: AudioController,
     pub bluetooth: Arc<BluetoothSinkManager>,
-    pub captions: CaptionController,
     pub direct_live: DirectLiveController,
 }
 
@@ -162,7 +161,7 @@ async fn set_caption_overlay_visible(
     app: State<'_, ManagedApp>,
     visible: bool,
 ) -> Result<CaptionOverlaySettings, String> {
-    set_overlay_visibility(&app_handle, &app.bridge, &app.captions, visible)
+    set_overlay_visibility(&app_handle, &app.bridge, visible)
 }
 
 #[tauri::command]
@@ -173,20 +172,7 @@ async fn update_caption_settings(
 ) -> Result<CaptionOverlaySettings, String> {
     let want_visible = settings.visible;
     *app.bridge.caption_settings.write() = settings;
-    set_overlay_visibility(&app_handle, &app.bridge, &app.captions, want_visible)
-}
-
-#[tauri::command]
-fn set_caption_stt_api_key(app: State<'_, ManagedApp>, api_key: String) {
-    let trimmed = api_key.trim().to_string();
-    if trimmed.is_empty() {
-        *app.bridge.stt_api_key.write() = None;
-    } else {
-        *app.bridge.stt_api_key.write() = Some(trimmed);
-        app.bridge
-            .push_log("info", "captions", "RAM-only Gemini Flash STT key configured");
-    }
-    app.captions.sync();
+    set_overlay_visibility(&app_handle, &app.bridge, want_visible)
 }
 
 #[tauri::command]
@@ -292,14 +278,12 @@ pub fn run() {
     let bridge = BridgeState::new(DEFAULT_BRIDGE_PORT);
     let audio = AudioController::spawn(bridge.clone());
     let bluetooth = Arc::new(BluetoothSinkManager::new());
-    let captions = CaptionController::spawn(bridge.clone());
     let direct_live = DirectLiveController::new();
 
     let managed = ManagedApp {
         bridge: bridge.clone(),
         audio,
         bluetooth,
-        captions,
         direct_live,
     };
 
@@ -340,7 +324,6 @@ pub fn run() {
             get_caption_snapshot,
             set_caption_overlay_visible,
             update_caption_settings,
-            set_caption_stt_api_key,
             push_caption_text,
             clear_captions,
             get_logs,

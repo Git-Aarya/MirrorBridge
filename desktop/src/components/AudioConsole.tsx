@@ -322,7 +322,7 @@ export const AudioConsole: React.FC<Props> = ({
                 </span>
               </div>
               <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                Always-on-top live caption bubble you can drag anywhere on your desktop (Ctrl+Shift+C)
+                Minimal text-only overlay pulled live from Gemini/ChatGPT via the Android app (Ctrl+Shift+C)
               </div>
             </div>
           </div>

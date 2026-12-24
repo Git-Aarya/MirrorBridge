@@ -35,7 +35,6 @@ rand = "0.8"
 uuid = { version = "1", features = ["v4"] }
 parking_lot = "0.12"
 hostname = "0.4"
-native-tls = "0.2"
 tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

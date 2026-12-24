@@ -50,10 +50,8 @@ let previewPin = "482910";
 let previewCaptions: CaptionOverlaySettings = {
   visible: false,
   font_size: "md",
-  opacity: 0.9,
-  stt_mode: "local_windows",
+  opacity: 0.78,
   locked: false,
-  show_waveform: true,
 };
 
 function mockTelemetry(): TelemetrySnapshot {
@@ -184,23 +182,7 @@ export const bridgeApi = {
     if (!isTauriRuntime()) {
       return {
         settings: { ...previewCaptions },
-        entries: [
-          {
-            id: 1,
-            ts_ms: Date.now(),
-            speaker: "ai",
-            text: "MirrorBridge live captions preview — drag this overlay anywhere on your screen.",
-            is_final: true,
-            source: "manual",
-          },
-        ],
-        ai_speaking: true,
-        user_speaking: false,
-        loopback_rms: 0.12,
-        mic_rms: 0.02,
-        stt_active: true,
-        stt_status: "Preview mode",
-        has_stt_api_key: false,
+        entries: [],
       };
     }
     return invoke<CaptionSnapshot>("get_caption_snapshot");
@@ -222,11 +204,6 @@ export const bridgeApi = {
       return previewCaptions;
     }
     return invoke<CaptionOverlaySettings>("update_caption_settings", { settings });
-  },
-
-  async setCaptionSttApiKey(apiKey: string): Promise<void> {
-    if (!isTauriRuntime()) return;
-    return invoke("set_caption_stt_api_key", { apiKey });
   },
 
   async pushCaptionText(speaker: string, text: string): Promise<void> {

@@ -501,5 +501,17 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(80)).await;
         assert_eq!(state.audio_rx_packets.load(Ordering::Relaxed), 1);
         assert_eq!(state.phone_audio_ring.lock().len(), 4);
+
+        // Send live caption from phone Accessibility relay -> desktop overlay state
+        ws.send(TMsg::Text(
+            r#"{"type":"caption","speaker":"ai","text":"Check line 42 in main.rs","is_final":false}"#
+                .into(),
+        ))
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let snap = state.caption_snapshot();
+        assert_eq!(snap.entries.len(), 1);
+        assert_eq!(snap.entries[0].text, "Check line 42 in main.rs");
     }
 }
