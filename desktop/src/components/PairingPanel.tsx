@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import {
+  Airplay,
   Bluetooth,
   Copy,
+  Headphones,
   KeyRound,
   Layers,
   QrCode,
@@ -19,6 +21,7 @@ import type {
   DirectLiveStartRequest,
   DirectLiveStatus,
   PairingInfo,
+  SettingsPane,
 } from "../types";
 
 interface Props {
@@ -27,6 +30,8 @@ interface Props {
   adb: AdbStatus | null;
   bluetooth: BluetoothSinkStatus | null;
   directLive: DirectLiveStatus;
+  isMac: boolean;
+  onOpenSettings: (pane: SettingsPane) => void;
   onRotatePin: () => void;
   onCopy: (text: string, label: string) => void;
   onRefreshAdb: () => void;
@@ -50,6 +55,8 @@ export const PairingPanel: React.FC<Props> = ({
   adb,
   bluetooth,
   directLive,
+  isMac,
+  onOpenSettings,
   onRotatePin,
   onCopy,
   onRefreshAdb,
@@ -105,7 +112,7 @@ export const PairingPanel: React.FC<Props> = ({
             onRefreshBluetooth();
           }}
         >
-          <Bluetooth size={12} /> BT Audio
+          <Bluetooth size={12} /> {isMac ? "Phone Audio" : "BT Audio"}
         </button>
         <button
           className={`tab-btn ${tab === "direct" ? "active" : ""}`}
@@ -313,7 +320,52 @@ export const PairingPanel: React.FC<Props> = ({
           </>
         )}
 
-        {tab === "bluetooth" && (
+        {tab === "bluetooth" && isMac && (
+          <>
+            <div className="info-callout">
+              <strong>Phone audio on a Mac:</strong> {bluetooth?.platform_note}
+            </div>
+
+            <div className="audio-channel">
+              <div className="channel-title" style={{ color: "#22d3ee" }}>
+                <Airplay size={14} /> iPhone: AirPlay
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                Turn on AirPlay Receiver on this Mac. On the iPhone, open Control Center, touch and
+                hold the media controls, tap the AirPlay icon and choose this Mac. Some live voice
+                calls stay on the iPhone; if yours does, use the MirrorBridge iOS app or Direct Live.
+              </div>
+              <button className="btn-sm btn-accent" onClick={() => onOpenSettings("airplay")}>
+                Open AirPlay Settings
+              </button>
+            </div>
+
+            <div className="audio-channel">
+              <div className="channel-title" style={{ color: "#22d3ee" }}>
+                <Smartphone size={14} /> Android: MirrorBridge app
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                Install the Android app, pair it with the QR code, and start audio capture. Sound
+                plays through the output chosen under AI Voice → Headset.
+              </div>
+            </div>
+
+            <div className="audio-channel">
+              <div className="channel-title" style={{ color: "#34d399" }}>
+                <Headphones size={14} /> Bluetooth headset on this Mac
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                AirPods and other headsets work. Connect one in macOS and MirrorBridge switches to it
+                when it becomes the Mac's default device.
+              </div>
+              <button className="btn-sm" onClick={() => onOpenSettings("bluetooth")}>
+                Open Bluetooth Settings
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === "bluetooth" && !isMac && (
           <>
             <div className="info-callout">
               <strong>Native PC Bluetooth Audio Sink:</strong>{" "}
@@ -418,7 +470,7 @@ export const PairingPanel: React.FC<Props> = ({
               >
                 {bluetooth?.supported
                   ? "No paired Bluetooth phones discovered yet. Pair your Android or iPhone in Windows Settings → Bluetooth & devices, then click Refresh."
-                  : "On macOS, use MirrorBridge's native LAN/USB WebSocket Audio Bridge in the Android or iOS companion app."}
+                  : "Bluetooth phone audio is not available on this system. Use the MirrorBridge phone app over Wi-Fi or USB."}
               </div>
             )}
           </>

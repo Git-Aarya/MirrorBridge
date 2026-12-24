@@ -425,7 +425,7 @@ mod platform {
         pub fn list_status(&self) -> BluetoothSinkStatus {
             BluetoothSinkStatus {
                 supported: false,
-                platform_note: "macOS does not expose a native A2DP/HFP sink API to user apps. Use MirrorBridge's built-in low-latency LAN/USB WebSocket Audio Bridge (Android AudioPlaybackCapture / iOS ReplayKit) instead.".to_string(),
+                platform_note: "macOS cannot act as a Bluetooth speaker for a phone, and Apple offers no API for it, so phone audio reaches this Mac over Wi-Fi instead.".to_string(),
                 active_device_id: None,
                 active_device_name: None,
                 volume: f32::from_bits(self.volume_bits.load(Ordering::Relaxed)),
@@ -440,7 +440,7 @@ mod platform {
             _device_id: &str,
             _device_name: &str,
         ) -> Result<String, String> {
-            Err("Native Bluetooth A2DP Sink is Windows 10/11 only; use LAN/USB Audio Bridge on macOS.".to_string())
+            Err("macOS cannot receive phone audio over Bluetooth. Use AirPlay or the MirrorBridge phone app instead.".to_string())
         }
 
         pub fn set_volume(&self, _state: &Arc<BridgeState>, volume: f32) -> BluetoothSinkStatus {
