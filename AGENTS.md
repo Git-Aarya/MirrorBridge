@@ -22,8 +22,8 @@ MirrorBridge/
 │           ├── capture.rs          # xcap screen capture + 48x27 luma delta frame-skipping
 │           ├── audio.rs            # cpal WASAPI/CoreAudio engine + adaptive noise gate & 280ms hysteresis
 │           ├── server.rs           # axum HTTP/WS server, 6-digit PIN auth, QR SVG, mDNS
-│           ├── adb.rs              # ADB device scan, USB reverse tunnel, Android virtual display launcher
-│           ├── bluetooth.rs        # Windows WinRT AudioPlaybackConnection A2DP sink + macOS fallback
+│           ├── adb.rs              # ADB device scan, wired USB reverse tunnel, experimental virtual display helper
+│           ├── bluetooth.rs        # Windows WinRT AudioPlaybackConnection A2DP sink + per-session WASAPI volume/mute
 │           ├── captions.rs         # Optional minimal draggable floating caption overlay window (zero-STT)
 │           └── direct_live.rs      # Optional zero-phone Gemini Multimodal Live & OpenAI Realtime client
 ├── mobile/
@@ -89,8 +89,8 @@ xcodegen generate     # Generates MirrorBridge.xcodeproj (App + ReplayKit Broadc
 3. **Overlay routing uses hash `#overlay`**: Embedded custom-protocol asset lookup reliably resolves `index.html#overlay` (supported alongside `?view=overlay` in `desktop/src/main.tsx`). Transparent overlay support on macOS requires `macOSPrivateApi: true` in `tauri.conf.json` paired with `tauri = { features = ["macos-private-api"] }` in `Cargo.toml`.
 4. **Audio noise gate & Bluetooth stability**: Default PC mic noise gate is `0.12` (`120`) with adaptive ambient floor tracking, `280 ms` hold / `60 ms` release hysteresis, and a `>= 120` floor guard when Windows Bluetooth A2DP Sink is active. Lowering the default back near `0.012` causes room-noise sputtering and Bluetooth audio breakup.
 5. **Respect mobile OS sandbox boundaries**:
-   - **Unrooted Android** cannot inject into another app's `Camera2` or `AudioRecord`; use Single-App Screen Share, ADB Secondary Virtual Display, `AudioPlaybackCapture` (UID-filtered), and Bluetooth audio routing.
-   - **Rooted Android** camera/mic/speaker injection belongs strictly in `mobile/android-lsposed` (never bundle Xposed API into the APK — keep it `compileOnly`).
+   - **Unrooted Android** cannot inject into another app's `Camera2` or `AudioRecord`, and Gemini Live currently disables Android's "Share a single app" picker (`createConfigForDefaultDisplay()`). Background phone multitasking on unrooted devices is currently deferred — lean on visible Screen Share, wired USB (`adb reverse`), `LiveCaptionAccessibilityService` (zero-STT text relay), `AudioPlaybackCapture`, and Windows Bluetooth A2DP Sink (with in-app per-session volume/mute).
+   - **Rooted Android** virtual camera/audio injection belongs strictly in `mobile/android-lsposed` (never bundle Xposed API into the APK — keep it `compileOnly`, and recommend wired USB for low-latency stability).
    - **Stock iOS** blocks cross-app camera/mic injection and per-app audio splitting; keep iOS honest and lean on Screen Share, ReplayKit broadcast audio, PC Bluetooth sink, and Direct Live mode.
 
 ---
