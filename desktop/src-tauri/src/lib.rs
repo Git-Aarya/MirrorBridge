@@ -26,7 +26,7 @@ use tauri::State;
 pub struct ManagedApp {
     pub bridge: Arc<BridgeState>,
     pub audio: AudioController,
-    pub bluetooth: BluetoothSinkManager,
+    pub bluetooth: Arc<BluetoothSinkManager>,
     pub direct_live: DirectLiveController,
 }
 
@@ -55,24 +55,33 @@ fn regenerate_pin(app: State<'_, ManagedApp>) -> PairingInfo {
 }
 
 #[tauri::command]
-fn get_latest_frame(app: State<'_, ManagedApp>) -> Option<PreviewFrameResponse> {
-    let guard = app.bridge.latest_frame.read();
-    guard.as_ref().map(|f| PreviewFrameResponse {
-        data_url: format!("data:image/jpeg;base64,{}", BASE64.encode(&f.jpeg)),
-        width: f.width,
-        height: f.height,
-        timestamp_ms: f.timestamp_ms,
+async fn get_latest_frame(app: State<'_, ManagedApp>) -> Result<Option<PreviewFrameResponse>, String> {
+    let bridge = app.bridge.clone();
+    tokio::task::spawn_blocking(move || {
+        let guard = bridge.latest_frame.read();
+        guard.as_ref().map(|f| PreviewFrameResponse {
+            data_url: format!("data:image/jpeg;base64,{}", BASE64.encode(&f.jpeg)),
+            width: f.width,
+            height: f.height,
+            timestamp_ms: f.timestamp_ms,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_monitors() -> Result<Vec<MonitorInfo>, String> {
-    list_monitors()
+async fn get_monitors() -> Result<Vec<MonitorInfo>, String> {
+    tokio::task::spawn_blocking(list_monitors)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn get_audio_devices() -> AudioDevicesResponse {
-    list_audio_devices()
+async fn get_audio_devices() -> Result<AudioDevicesResponse, String> {
+    tokio::task::spawn_blocking(list_audio_devices)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -137,47 +146,68 @@ fn get_logs(app: State<'_, ManagedApp>) -> Vec<LogEntry> {
 }
 
 #[tauri::command]
-fn get_adb_info(app: State<'_, ManagedApp>) -> AdbStatus {
-    get_adb_status(app.bridge.port)
+async fn get_adb_info(app: State<'_, ManagedApp>) -> Result<AdbStatus, String> {
+    let port = app.bridge.port;
+    tokio::task::spawn_blocking(move || get_adb_status(port))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn adb_enable_usb_tunnel(
+async fn adb_enable_usb_tunnel(
     app: State<'_, ManagedApp>,
     serial: Option<String>,
 ) -> Result<String, String> {
-    enable_usb_reverse(&app.bridge, serial.as_deref())
+    let bridge = app.bridge.clone();
+    tokio::task::spawn_blocking(move || enable_usb_reverse(&bridge, serial.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn adb_spawn_virtual_display(
+async fn adb_spawn_virtual_display(
     app: State<'_, ManagedApp>,
     serial: String,
     target_app: String,
 ) -> Result<String, String> {
-    spawn_background_virtual_display(&app.bridge, &serial, &target_app)
+    let bridge = app.bridge.clone();
+    tokio::task::spawn_blocking(move || {
+        spawn_background_virtual_display(&bridge, &serial, &target_app)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn adb_stop_virtual_display(
+async fn adb_stop_virtual_display(
     app: State<'_, ManagedApp>,
     serial: String,
 ) -> Result<String, String> {
-    stop_background_virtual_display(&app.bridge, &serial)
+    let bridge = app.bridge.clone();
+    tokio::task::spawn_blocking(move || stop_background_virtual_display(&bridge, &serial))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn get_bluetooth_status(app: State<'_, ManagedApp>) -> BluetoothSinkStatus {
-    app.bluetooth.list_status()
+async fn get_bluetooth_status(app: State<'_, ManagedApp>) -> Result<BluetoothSinkStatus, String> {
+    let bt = app.bluetooth.clone();
+    tokio::task::spawn_blocking(move || bt.list_status())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn connect_bluetooth_sink(
+async fn connect_bluetooth_sink(
     app: State<'_, ManagedApp>,
     device_id: String,
     device_name: String,
 ) -> Result<String, String> {
-    app.bluetooth.connect(&app.bridge, &device_id, &device_name)
+    let bt = app.bluetooth.clone();
+    let bridge = app.bridge.clone();
+    tokio::task::spawn_blocking(move || bt.connect(&bridge, &device_id, &device_name))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -202,7 +232,7 @@ fn stop_direct_live(app: State<'_, ManagedApp>) {
 pub fn run() {
     let bridge = BridgeState::new(DEFAULT_BRIDGE_PORT);
     let audio = AudioController::spawn(bridge.clone());
-    let bluetooth = BluetoothSinkManager::new();
+    let bluetooth = Arc::new(BluetoothSinkManager::new());
     let direct_live = DirectLiveController::new();
 
     let managed = ManagedApp {

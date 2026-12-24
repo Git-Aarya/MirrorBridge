@@ -20,10 +20,10 @@ if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
 
 if (-not $TestOnly) {
     if ($Release) {
-        cargo build --release
+        cargo build --release --features custom-protocol
         Write-Host "Built release binary: $Root\desktop\src-tauri\target\release\mirrorbridge.exe"
     } else {
-        cargo build
+        cargo build --features custom-protocol
         Write-Host "Built debug binary: $Root\desktop\src-tauri\target\debug\mirrorbridge.exe"
     }
 }

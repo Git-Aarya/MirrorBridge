@@ -19,5 +19,5 @@ if [ "$MODE" = "release" ]; then
   npx tauri build
 else
   echo "==> Building macOS debug binary..."
-  cargo build
+  cargo build --features custom-protocol
 fi

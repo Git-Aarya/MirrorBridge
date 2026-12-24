@@ -9,6 +9,10 @@ edition = "2021"
 name = "mirrorbridge_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Enables embedded production frontend assets (used by `tauri build` and standalone release builds)
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
