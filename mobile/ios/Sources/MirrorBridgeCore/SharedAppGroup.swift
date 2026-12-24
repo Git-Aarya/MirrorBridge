@@ -5,8 +5,13 @@ import Foundation
 /// Shared identifiers and IPC paths used by both `MirrorBridge` (iOS app) and
 /// `MirrorBridgeBroadcast` (ReplayKit Broadcast Upload Extension).
 public enum MirrorBridgeAppGroup {
-    public static let suiteName = "group.com.mirrorbridge.ios"
-    public static let broadcastExtensionBundleID = "com.mirrorbridge.ios.broadcast"
+    /// Read from each target's Info.plist, because the identifiers are set per developer in
+    /// `Config/Local.xcconfig` (Apple requires them to be unique across all accounts).
+    public static let suiteName =
+        Bundle.main.object(forInfoDictionaryKey: "MBAppGroup") as? String ?? "group.com.mirrorbridge.ios"
+    /// Only meaningful in the main app, whose bundle ID is the prefix of the extension's.
+    public static let broadcastExtensionBundleID =
+        (Bundle.main.bundleIdentifier ?? "com.mirrorbridge.ios") + ".broadcast"
 
     /// Kept intentionally short so `<AppGroupContainer>/mb.sock` stays strictly under
     /// Darwin's 104-byte `sockaddr_un.sun_path` limit on physical iOS devices.
@@ -70,7 +75,7 @@ public struct SharedConnectionConfig: Codable, Sendable, Equatable {
         port: UInt16,
         pin: String,
         deviceName: String,
-        transportMode: BroadcastTransportMode = .appIPCWithDirectFallback,
+        transportMode: BroadcastTransportMode = .directWebSocket,
         updatedAtMs: UInt64 = BridgeProtocolConstants.currentTimestampMs()
     ) {
         self.host = host

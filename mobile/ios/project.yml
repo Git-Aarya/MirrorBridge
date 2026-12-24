@@ -7,13 +7,16 @@ options:
   createIntermediateGroups: true
   defaultConfig: Debug
 
+configFiles:
+  Debug: Config/MirrorBridge.xcconfig
+  Release: Config/MirrorBridge.xcconfig
+
 settings:
   base:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     CLANG_ENABLE_MODULES: YES
 
@@ -44,7 +47,7 @@ targets:
       base:
         PRODUCT_NAME: MirrorBridge
         PRODUCT_MODULE_NAME: MirrorBridge
-        PRODUCT_BUNDLE_IDENTIFIER: com.mirrorbridge.ios
+        PRODUCT_BUNDLE_IDENTIFIER: $(MB_BUNDLE_ID)
         INFOPLIST_FILE: Sources/MirrorBridgeApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/MirrorBridgeApp/MirrorBridge.entitlements
         GENERATE_INFOPLIST_FILE: NO
@@ -75,7 +78,7 @@ targets:
       base:
         PRODUCT_NAME: MirrorBridgeBroadcast
         PRODUCT_MODULE_NAME: MirrorBridgeBroadcast
-        PRODUCT_BUNDLE_IDENTIFIER: com.mirrorbridge.ios.broadcast
+        PRODUCT_BUNDLE_IDENTIFIER: $(MB_BUNDLE_ID).broadcast
         INFOPLIST_FILE: Sources/MirrorBridgeBroadcast/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/MirrorBridgeBroadcast/MirrorBridgeBroadcast.entitlements
         GENERATE_INFOPLIST_FILE: NO

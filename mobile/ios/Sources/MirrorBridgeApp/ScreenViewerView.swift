@@ -133,6 +133,13 @@ struct ScreenViewerView: View {
                 .transition(.opacity)
             }
         }
+        // Leave only the picture on screen a few seconds after the controls appear.
+        .task(id: "\(isHUDHidden)\(client.currentFrame != nil)\(aspectFill)\(audioEngine.isPlaybackMuted)") {
+            guard !isHUDHidden, client.currentFrame != nil else { return }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { isHUDHidden = true }
+        }
         .statusBarHidden(isHUDHidden)
         .persistentSystemOverlays(.hidden)
         .onAppear {

@@ -22,6 +22,7 @@ desktop/dist/
 mobile/ios/.build/
 mobile/ios/*.xcodeproj/
 mobile/ios/DerivedData/
+mobile/ios/Config/Local.xcconfig
 *.xcworkspace
 *.xcuserstate
 

@@ -1,0 +1,5 @@
+// Apple requires a unique app ID for each developer account. To install on your own iPhone, put
+// your own values in Config/Local.xcconfig (ignored by Git), for example:
+//   MB_BUNDLE_ID = com.yourname.mirrorbridge
+MB_BUNDLE_ID = com.mirrorbridge.ios
+#include? "Local.xcconfig"

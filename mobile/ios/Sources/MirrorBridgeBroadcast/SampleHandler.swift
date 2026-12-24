@@ -400,6 +400,9 @@ private final class AppGroupIPCClient: @unchecked Sendable {
 
         var one: Int32 = 1
         Darwin.setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        // A suspended app keeps the socket open but stops reading. Time out so audio can fail over.
+        var timeout = timeval(tv_sec: 0, tv_usec: 200_000)
+        Darwin.setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
         addr.sun_family = sa_family_t(AF_UNIX)
         addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)

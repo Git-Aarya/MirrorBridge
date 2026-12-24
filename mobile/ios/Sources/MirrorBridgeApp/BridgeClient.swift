@@ -114,7 +114,8 @@ public final class BridgeClient: ObservableObject {
         {
             self.broadcastTransportMode = parsedMode
         } else {
-            self.broadcastTransportMode = .appIPCWithDirectFallback
+            // Works even when this app is closed or not connected; the relay needs both.
+            self.broadcastTransportMode = .directWebSocket
         }
 
         startAppGroupIPCAndDarwinObservers()
