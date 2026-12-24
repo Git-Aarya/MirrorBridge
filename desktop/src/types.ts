@@ -40,6 +40,38 @@ export interface CaptionSnapshot {
   entries: CaptionEntry[];
 }
 
+export interface PointerSettings {
+  enabled: boolean;
+  send_grid_to_ai: boolean;
+  filter_captions: boolean;
+  hide_from_capture: boolean;
+  highlight_ttl_ms: number;
+  grid_cols: number;
+  grid_rows: number;
+  direct_silent_text_only: boolean;
+}
+
+export interface PointerHighlight {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label: string;
+  style: "ring" | "box" | string;
+  raw_key: string;
+  created_at_ms: number;
+  expires_at_ms: number;
+}
+
+export interface PointerSnapshot {
+  settings: PointerSettings;
+  highlights: PointerHighlight[];
+  priming_prompt: string;
+  mic_injecting: boolean;
+  mic_inject_status: string;
+}
+
 export interface ClientCapabilities {
   screen_viewer: boolean;
   audio_playback_capture: boolean;
@@ -100,6 +132,10 @@ export interface TelemetrySnapshot {
   calibrating_gate: boolean;
   bt_echo_guard_active: boolean;
   caption_overlay_visible: boolean;
+  pointer_mode_enabled: boolean;
+  pointer_grid_label: string;
+  mic_injecting: boolean;
+  mic_inject_status: string;
   jitter_buffer_ms: number;
   frame_width: number;
   frame_height: number;

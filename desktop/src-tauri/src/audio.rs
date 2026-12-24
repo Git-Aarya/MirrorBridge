@@ -407,6 +407,7 @@ fn process_mic_f32(
         let active = state.streaming_active.load(Ordering::Relaxed)
             && cfg.mic_to_phone_enabled
             && !cfg.mic_muted
+            && !state.mic_injecting.load(Ordering::Relaxed)
             && ptt_allows
             && !cal_now
             && is_open;

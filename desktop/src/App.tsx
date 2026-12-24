@@ -4,6 +4,7 @@ import { bridgeApi } from "./bridgeApi";
 import { AudioConsole } from "./components/AudioConsole";
 import { PairingPanel } from "./components/PairingPanel";
 import { PlatformMatrixModal } from "./components/PlatformMatrixModal";
+import { PointerModeModal } from "./components/PointerModeModal";
 import { ScreenPreviewPanel } from "./components/ScreenPreviewPanel";
 import { TopStatusBar } from "./components/TopStatusBar";
 import type {
@@ -33,6 +34,7 @@ export const App: React.FC = () => {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [logsOpen, setLogsOpen] = useState(false);
   const [matrixOpen, setMatrixOpen] = useState(false);
+  const [pointerOpen, setPointerOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -140,7 +142,23 @@ export const App: React.FC = () => {
     }
   }, [telemetry, showToast]);
 
-  // Global hotkeys: Ctrl+Shift+P = Privacy Shutter, Ctrl+Shift+C = Floating Captions Overlay
+  const togglePointerMode = useCallback(async () => {
+    if (!telemetry) return;
+    try {
+      const nextEnabled = !telemetry.pointer_mode_enabled;
+      await bridgeApi.setPointerEnabled(nextEnabled);
+      setTelemetry(await bridgeApi.getTelemetry());
+      showToast(
+        nextEnabled
+          ? `Pointer Mode enabled (${telemetry.pointer_grid_label} dynamic grid)`
+          : "Pointer Mode disabled",
+      );
+    } catch (err) {
+      showToast(String(err));
+    }
+  }, [telemetry, showToast]);
+
+  // Global hotkeys: Ctrl+Shift+P = Privacy Shutter, Ctrl+Shift+C = Captions, Ctrl+Shift+G = Pointer Mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
@@ -151,11 +169,14 @@ export const App: React.FC = () => {
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
         toggleCaptions();
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        togglePointerMode();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [telemetry, patchConfig, toggleCaptions]);
+  }, [telemetry, patchConfig, toggleCaptions, togglePointerMode]);
 
   if (!telemetry) {
     return (
@@ -180,6 +201,7 @@ export const App: React.FC = () => {
           setTelemetry(next);
         }}
         onToggleCaptions={toggleCaptions}
+        onOpenPointer={() => setPointerOpen(true)}
         onOpenMatrix={() => setMatrixOpen(true)}
       />
 
@@ -332,19 +354,27 @@ export const App: React.FC = () => {
 
       <footer className="log-drawer">
         <div className="log-drawer-bar" onClick={() => setLogsOpen(!logsOpen)}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Terminal size={12} color="#22d3ee" />
-            <span>DIAGNOSTICS LOG ({logs.length})</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, overflow: "hidden" }}>
+            <Terminal size={12} color="#22d3ee" style={{ flexShrink: 0 }} />
+            <span style={{ flexShrink: 0 }}>DIAGNOSTICS ({logs.length})</span>
             {logs.length > 0 && (
-              <span style={{ color: "var(--text-secondary)" }}>
+              <span
+                style={{
+                  color: "var(--text-secondary)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
                 — {logs[logs.length - 1].message}
               </span>
             )}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            <span>Ctrl+Shift+G: Pointer</span>
+            <span>•</span>
             <span>Ctrl+Shift+C: Captions</span>
             <span>•</span>
-            <span>Ctrl+Shift+P: Privacy Shutter</span>
+            <span>Ctrl+Shift+P: Shutter</span>
             {logsOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
           </div>
         </div>
@@ -369,6 +399,20 @@ export const App: React.FC = () => {
       </footer>
 
       {matrixOpen && <PlatformMatrixModal onClose={() => setMatrixOpen(false)} />}
+      {pointerOpen && (
+        <PointerModeModal
+          onClose={() => setPointerOpen(false)}
+          onCopy={async (text, label) => {
+            try {
+              await navigator.clipboard.writeText(text);
+              showToast(`Copied ${label}`);
+            } catch {
+              showToast("Copy failed — select manually");
+            }
+          }}
+          onToast={showToast}
+        />
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

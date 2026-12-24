@@ -95,6 +95,15 @@ pub fn encode_frame_jpeg(
     max_width: u32,
     quality: u8,
 ) -> Result<(Vec<u8>, u32, u32), String> {
+    encode_frame_jpeg_with_grid(rgba, max_width, quality, None)
+}
+
+pub fn encode_frame_jpeg_with_grid(
+    rgba: RgbaImage,
+    max_width: u32,
+    quality: u8,
+    grid: Option<(u8, u8)>,
+) -> Result<(Vec<u8>, u32, u32), String> {
     let orig_w = rgba.width();
     let orig_h = rgba.height();
     let target_max = max_width.clamp(320, 2560);
@@ -108,7 +117,10 @@ pub fn encode_frame_jpeg(
         dyn_img
     };
 
-    let rgb = resized.to_rgb8();
+    let mut rgb = resized.to_rgb8();
+    if let Some((cols, rows)) = grid {
+        crate::pointer::stamp_reference_grid(&mut rgb, cols, rows);
+    }
     let out_w = rgb.width();
     let out_h = rgb.height();
 
@@ -196,6 +208,14 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
             let delta_skip = cfg.delta_skip_enabled;
             let prev_grid = last_grid.clone();
             let force_keyframe = now_ms().saturating_sub(last_sent_ms) >= KEYFRAME_INTERVAL_MS;
+            let pointer_grid_opt = {
+                let p = state.pointer_settings.read();
+                if p.enabled && p.send_grid_to_ai {
+                    Some((p.grid_cols, p.grid_rows))
+                } else {
+                    None
+                }
+            };
 
             let result = tokio::task::spawn_blocking(move || {
                 let img = capture_selected_monitor(monitor_id)?;
@@ -208,7 +228,11 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                         }
                     }
                 }
-                let (jpeg, w, h) = encode_frame_jpeg(img, max_width, jpeg_quality)?;
+                let dyn_grid = pointer_grid_opt.map(|_| {
+                    crate::pointer::compute_grid_dimensions(img.width(), img.height())
+                });
+                let (jpeg, w, h) =
+                    encode_frame_jpeg_with_grid(img, max_width, jpeg_quality, dyn_grid)?;
                 Ok((Some((jpeg, w, h)), curr_grid))
             })
             .await;

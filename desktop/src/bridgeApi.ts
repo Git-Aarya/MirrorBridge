@@ -10,6 +10,8 @@ import type {
   LogEntry,
   MonitorInfo,
   PairingInfo,
+  PointerSettings,
+  PointerSnapshot,
   PreviewFrameResponse,
   TelemetrySnapshot,
 } from "./types";
@@ -53,6 +55,16 @@ let previewCaptions: CaptionOverlaySettings = {
   opacity: 0.78,
   locked: false,
 };
+let previewPointer: PointerSettings = {
+  enabled: false,
+  send_grid_to_ai: true,
+  filter_captions: true,
+  hide_from_capture: true,
+  highlight_ttl_ms: 8000,
+  grid_cols: 10,
+  grid_rows: 6,
+  direct_silent_text_only: false,
+};
 
 function mockTelemetry(): TelemetrySnapshot {
   return {
@@ -79,6 +91,10 @@ function mockTelemetry(): TelemetrySnapshot {
     calibrating_gate: false,
     bt_echo_guard_active: false,
     caption_overlay_visible: previewCaptions.visible,
+    pointer_mode_enabled: previewPointer.enabled,
+    pointer_grid_label: "A–J × 1–6",
+    mic_injecting: false,
+    mic_inject_status: "",
     jitter_buffer_ms: 28.4,
     frame_width: 1280,
     frame_height: 720,
@@ -214,6 +230,53 @@ export const bridgeApi = {
   async clearCaptions(): Promise<void> {
     if (!isTauriRuntime()) return;
     return invoke("clear_captions");
+  },
+
+  async getPointerSnapshot(): Promise<PointerSnapshot> {
+    if (!isTauriRuntime()) {
+      return {
+        settings: { ...previewPointer },
+        highlights: [],
+        priming_prompt:
+          "Pointer mode is active. My screen has a faint reference grid labeled A through J across the top and 1 through 6 down the left side.",
+        mic_injecting: false,
+        mic_inject_status: "",
+      };
+    }
+    return invoke<PointerSnapshot>("get_pointer_snapshot");
+  },
+
+  async setPointerEnabled(enabled: boolean): Promise<PointerSettings> {
+    if (!isTauriRuntime()) {
+      previewPointer = { ...previewPointer, enabled };
+      return previewPointer;
+    }
+    return invoke<PointerSettings>("set_pointer_enabled", { enabled });
+  },
+
+  async updatePointerSettings(settings: PointerSettings): Promise<PointerSettings> {
+    if (!isTauriRuntime()) {
+      previewPointer = { ...settings };
+      return previewPointer;
+    }
+    return invoke<PointerSettings>("update_pointer_settings", { settings });
+  },
+
+  async injectPointerInstructions(customPrompt?: string): Promise<string> {
+    if (!isTauriRuntime()) return "Preview mode — launch native binary for silent mic TTS.";
+    return invoke<string>("inject_pointer_instructions", {
+      customPrompt: customPrompt ?? null,
+    });
+  },
+
+  async testPointerDirective(text: string): Promise<void> {
+    if (!isTauriRuntime()) return;
+    return invoke("test_pointer_directive", { text });
+  },
+
+  async clearPointerHighlights(): Promise<void> {
+    if (!isTauriRuntime()) return;
+    return invoke("clear_pointer_highlights");
   },
 
   async getLogs(): Promise<LogEntry[]> {

@@ -2,6 +2,7 @@ import React from "react";
 import {
   Activity,
   Captions,
+  Crosshair,
   Eye,
   EyeOff,
   HelpCircle,
@@ -16,6 +17,7 @@ interface Props {
   onToggleShutter: () => void;
   onToggleStreaming: () => void;
   onToggleCaptions: () => void;
+  onOpenPointer: () => void;
   onOpenMatrix: () => void;
 }
 
@@ -24,6 +26,7 @@ export const TopStatusBar: React.FC<Props> = ({
   onToggleShutter,
   onToggleStreaming,
   onToggleCaptions,
+  onOpenPointer,
   onOpenMatrix,
 }) => {
   const client = telemetry.connected_client;
@@ -82,40 +85,49 @@ export const TopStatusBar: React.FC<Props> = ({
           </strong>
         </div>
         <div className="stat-chip" title="Static frames skipped by delta engine">
-          DELTA SKIP <strong>{skipPct}%</strong>
+          SKIP <strong>{skipPct}%</strong>
         </div>
       </div>
 
       <div className="topbar-actions">
         <button
-          className={telemetry.caption_overlay_visible ? "btn-active" : ""}
+          className={`btn-sm ${telemetry.pointer_mode_enabled ? "btn-active" : ""}`}
+          onClick={onOpenPointer}
+          title="Optional Screen Pointer & Highlight Guidance Mode (Ctrl+Shift+G)"
+        >
+          <Crosshair size={13} />
+          {telemetry.pointer_mode_enabled ? "Pointer ON" : "Pointer"}
+        </button>
+
+        <button
+          className={`btn-sm ${telemetry.caption_overlay_visible ? "btn-active" : ""}`}
           onClick={onToggleCaptions}
           title="Toggle optional draggable floating AI captions overlay (Ctrl+Shift+C)"
         >
-          <Captions size={14} />
+          <Captions size={13} />
           {telemetry.caption_overlay_visible ? "Captions ON" : "Captions"}
         </button>
 
         <button
-          className={telemetry.config.shutter_active ? "btn-danger-solid" : "btn-danger"}
+          className={`btn-sm ${telemetry.config.shutter_active ? "btn-danger-solid" : "btn-danger"}`}
           onClick={onToggleShutter}
           title="Instantly blank PC screen on phone (Ctrl+Shift+P)"
         >
-          {telemetry.config.shutter_active ? <EyeOff size={14} /> : <Eye size={14} />}
-          {telemetry.config.shutter_active ? "Shutter ON" : "Privacy Shutter"}
+          {telemetry.config.shutter_active ? <EyeOff size={13} /> : <Eye size={13} />}
+          {telemetry.config.shutter_active ? "Shutter ON" : "Shutter"}
         </button>
 
         <button
-          className={telemetry.streaming_active ? "btn-ok" : "btn-accent"}
+          className={`btn-sm ${telemetry.streaming_active ? "btn-ok" : "btn-accent"}`}
           onClick={onToggleStreaming}
         >
-          {telemetry.streaming_active ? <Pause size={14} /> : <Play size={14} />}
+          {telemetry.streaming_active ? <Pause size={13} /> : <Play size={13} />}
           {telemetry.streaming_active ? "Live" : "Resume"}
         </button>
 
-        <button onClick={onOpenMatrix} title="OS Capabilities & Setup Guide">
-          <HelpCircle size={14} />
-          OS Guide
+        <button className="btn-sm" onClick={onOpenMatrix} title="OS Capabilities & Setup Guide">
+          <HelpCircle size={13} />
+          Guide
         </button>
       </div>
     </header>

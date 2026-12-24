@@ -149,18 +149,66 @@ async fn run_gemini_live(
 
     let (mut ws_write, mut ws_read) = ws_stream.split();
 
-    // Send BidiGenerateContentSetup
-    let setup_msg = serde_json::json!({
-        "setup": {
-            "model": model,
-            "generationConfig": {
-                "responseModalities": ["AUDIO"]
-            },
-            "systemInstruction": {
-                "parts": [{ "text": system_prompt }]
+    // Send BidiGenerateContentSetup (attaches native highlight_screen tool & optional silent TEXT mode when Pointer Mode is active)
+    let pointer_cfg = state.pointer_settings.read().clone();
+    let effective_prompt = if pointer_cfg.enabled {
+        format!(
+            "{}\n\nPOINTER GUIDANCE ACTIVE: When showing the user where to click or look on screen, call the `highlight_screen` tool with normalized 0-1000 coordinates (x, y, width, height) and a short label. Never read coordinates aloud.",
+            system_prompt
+        )
+    } else {
+        system_prompt
+    };
+
+    let modalities = if pointer_cfg.enabled && pointer_cfg.direct_silent_text_only {
+        serde_json::json!(["TEXT"])
+    } else {
+        serde_json::json!(["AUDIO"])
+    };
+
+    let setup_msg = if pointer_cfg.enabled {
+        serde_json::json!({
+            "setup": {
+                "model": model,
+                "generationConfig": {
+                    "responseModalities": modalities
+                },
+                "systemInstruction": {
+                    "parts": [{ "text": effective_prompt }]
+                },
+                "tools": [{
+                    "functionDeclarations": [{
+                        "name": "highlight_screen",
+                        "description": "Draws a visual click-through highlight box or ring directly on the user's PC screen using normalized 0-1000 coordinates.",
+                        "parameters": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "x": { "type": "NUMBER", "description": "Left edge X from 0 to 1000" },
+                                "y": { "type": "NUMBER", "description": "Top edge Y from 0 to 1000" },
+                                "width": { "type": "NUMBER", "description": "Box width from 30 to 1000" },
+                                "height": { "type": "NUMBER", "description": "Box height from 30 to 1000" },
+                                "label": { "type": "STRING", "description": "Short 2-5 word action label e.g. Click Save" },
+                                "style": { "type": "STRING", "description": "ring or box" }
+                            },
+                            "required": ["x", "y", "label"]
+                        }
+                    }]
+                }]
             }
-        }
-    });
+        })
+    } else {
+        serde_json::json!({
+            "setup": {
+                "model": model,
+                "generationConfig": {
+                    "responseModalities": modalities
+                },
+                "systemInstruction": {
+                    "parts": [{ "text": effective_prompt }]
+                }
+            }
+        })
+    };
     ws_write
         .send(Message::Text(setup_msg.to_string()))
         .await
@@ -214,10 +262,16 @@ async fn run_gemini_live(
             }
             incoming = ws_read.next() => {
                 match incoming {
-                    Some(Ok(Message::Text(txt))) => handle_gemini_server_json(&state, &txt),
+                    Some(Ok(Message::Text(txt))) => {
+                        if let Some(ack) = handle_gemini_server_json(&state, &txt) {
+                            let _ = ws_write.send(Message::Text(ack)).await;
+                        }
+                    }
                     Some(Ok(Message::Binary(bin))) => {
                         if let Ok(txt) = String::from_utf8(bin) {
-                            handle_gemini_server_json(&state, &txt);
+                            if let Some(ack) = handle_gemini_server_json(&state, &txt) {
+                                let _ = ws_write.send(Message::Text(ack)).await;
+                            }
                         }
                     }
                     Some(Ok(Message::Close(_))) | None => return Ok(()),
@@ -229,10 +283,70 @@ async fn run_gemini_live(
     }
 }
 
-fn handle_gemini_server_json(state: &BridgeState, txt: &str) {
+fn handle_gemini_server_json(state: &BridgeState, txt: &str) -> Option<String> {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(txt) else {
-        return;
+        return None;
     };
+
+    // Handle native structured `highlight_screen` tool calls from Gemini Live
+    if let Some(calls) = val
+        .pointer("/toolCall/functionCalls")
+        .and_then(|v| v.as_array())
+    {
+        let mut responses = Vec::new();
+        for call in calls {
+            let id = call.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let name = call.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            if name == "highlight_screen" {
+                if let Some(args) = call.get("args") {
+                    let x = (args.get("x").and_then(|v| v.as_f64()).unwrap_or(500.0) as f32 / 1000.0)
+                        .clamp(0.0, 0.96);
+                    let y = (args.get("y").and_then(|v| v.as_f64()).unwrap_or(500.0) as f32 / 1000.0)
+                        .clamp(0.0, 0.96);
+                    let w = (args.get("width").and_then(|v| v.as_f64()).unwrap_or(110.0) as f32
+                        / 1000.0)
+                        .clamp(0.04, 1.0 - x);
+                    let h = (args.get("height").and_then(|v| v.as_f64()).unwrap_or(90.0) as f32
+                        / 1000.0)
+                        .clamp(0.04, 1.0 - y);
+                    let label = args
+                        .get("label")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Look here")
+                        .to_string();
+                    let style = args
+                        .get("style")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("ring")
+                        .to_string();
+
+                    state.push_pointer_directive(crate::pointer::ParsedDirective {
+                        x,
+                        y,
+                        width: w,
+                        height: h,
+                        label,
+                        style,
+                        raw_key: format!("tool:{:.0},{:.0}", x * 1000.0, y * 1000.0),
+                    });
+                }
+                responses.push(serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "response": { "status": "highlighted_on_screen" }
+                }));
+            }
+        }
+        if !responses.is_empty() {
+            return Some(
+                serde_json::json!({
+                    "toolResponse": { "functionResponses": responses }
+                })
+                .to_string(),
+            );
+        }
+    }
+
     if let Some(parts) = val
         .pointer("/serverContent/modelTurn/parts")
         .and_then(|v| v.as_array())
@@ -259,6 +373,7 @@ fn handle_gemini_server_json(state: &BridgeState, txt: &str) {
             }
         }
     }
+    None
 }
 
 async fn run_openai_realtime(

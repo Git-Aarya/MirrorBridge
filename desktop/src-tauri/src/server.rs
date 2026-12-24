@@ -513,5 +513,21 @@ mod tests {
         let snap = state.caption_snapshot();
         assert_eq!(snap.entries.len(), 1);
         assert_eq!(snap.entries[0].text, "Check line 42 in main.rs");
+
+        // Enable Pointer Mode & verify coordinate directive creates highlight AND strips cleanly from captions
+        state.pointer_settings.write().enabled = true;
+        ws.send(TMsg::Text(
+            r#"{"type":"caption","speaker":"ai","text":"Tap Save [[C4 \"Save\"]] now.","is_final":true}"#
+                .into(),
+        ))
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let cap_after = state.caption_snapshot();
+        assert_eq!(cap_after.entries.last().unwrap().text, "Tap Save now.");
+        let ptr_snap = state.pointer_snapshot();
+        assert_eq!(ptr_snap.highlights.len(), 1);
+        assert_eq!(ptr_snap.highlights[0].raw_key, "C4");
+        assert_eq!(ptr_snap.highlights[0].label, "Save");
     }
 }

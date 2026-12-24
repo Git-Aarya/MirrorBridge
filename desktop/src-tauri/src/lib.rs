@@ -4,6 +4,7 @@ pub mod bluetooth;
 pub mod captions;
 pub mod capture;
 pub mod direct_live;
+pub mod pointer;
 pub mod protocol;
 pub mod server;
 pub mod state;
@@ -18,11 +19,12 @@ use bluetooth::{BluetoothSinkManager, BluetoothSinkStatus};
 use captions::set_overlay_visibility;
 use capture::{list_monitors, spawn_capture_loop, MonitorInfo};
 use direct_live::{DirectLiveController, DirectLiveStartRequest};
+use pointer::{spawn_silent_mic_instruction_injection, sync_pointer_overlay, POINTER_WINDOW_LABEL};
 use serde::{Deserialize, Serialize};
 use server::{build_pairing_info, spawn_bridge_server, start_mdns_service, PairingInfo};
 use state::{
     BridgeConfig, BridgeState, CaptionOverlaySettings, CaptionSnapshot, LogEntry,
-    TelemetrySnapshot, DEFAULT_BRIDGE_PORT,
+    PointerSettings, PointerSnapshot, TelemetrySnapshot, DEFAULT_BRIDGE_PORT,
 };
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -90,12 +92,17 @@ async fn get_audio_devices() -> Result<AudioDevicesResponse, String> {
 }
 
 #[tauri::command]
-fn update_config(app: State<'_, ManagedApp>, config: BridgeConfig) -> TelemetrySnapshot {
+async fn update_config(
+    app_handle: AppHandle,
+    app: State<'_, ManagedApp>,
+    config: BridgeConfig,
+) -> Result<TelemetrySnapshot, String> {
     let audio_changed = {
         let prev = app.bridge.config.read();
         prev.audio_input_device != config.audio_input_device
             || prev.audio_output_device != config.audio_output_device
     };
+    let monitor_changed = app.bridge.config.read().monitor_id != config.monitor_id;
     let shutter_changed = {
         let prev = app.bridge.config.read();
         prev.shutter_active != config.shutter_active
@@ -121,8 +128,11 @@ fn update_config(app: State<'_, ManagedApp>, config: BridgeConfig) -> TelemetryS
     if audio_changed {
         app.audio.reconfigure();
     }
+    if monitor_changed && app.bridge.pointer_settings.read().enabled {
+        let _ = sync_pointer_overlay(&app_handle, &app.bridge);
+    }
 
-    app.bridge.snapshot()
+    Ok(app.bridge.snapshot())
 }
 
 #[tauri::command]
@@ -183,6 +193,49 @@ fn push_caption_text(app: State<'_, ManagedApp>, speaker: String, text: String) 
 #[tauri::command]
 fn clear_captions(app: State<'_, ManagedApp>) {
     app.bridge.clear_captions();
+}
+
+#[tauri::command]
+fn get_pointer_snapshot(app: State<'_, ManagedApp>) -> PointerSnapshot {
+    app.bridge.pointer_snapshot()
+}
+
+#[tauri::command]
+async fn set_pointer_enabled(
+    app_handle: AppHandle,
+    app: State<'_, ManagedApp>,
+    enabled: bool,
+) -> Result<PointerSettings, String> {
+    app.bridge.pointer_settings.write().enabled = enabled;
+    sync_pointer_overlay(&app_handle, &app.bridge)
+}
+
+#[tauri::command]
+async fn update_pointer_settings(
+    app_handle: AppHandle,
+    app: State<'_, ManagedApp>,
+    settings: PointerSettings,
+) -> Result<PointerSettings, String> {
+    *app.bridge.pointer_settings.write() = settings;
+    sync_pointer_overlay(&app_handle, &app.bridge)
+}
+
+#[tauri::command]
+async fn inject_pointer_instructions(
+    app: State<'_, ManagedApp>,
+    custom_prompt: Option<String>,
+) -> Result<String, String> {
+    spawn_silent_mic_instruction_injection(app.bridge.clone(), custom_prompt)
+}
+
+#[tauri::command]
+fn test_pointer_directive(app: State<'_, ManagedApp>, text: String) {
+    app.bridge.push_caption("ai", text, true, "pointer-test");
+}
+
+#[tauri::command]
+fn clear_pointer_highlights(app: State<'_, ManagedApp>) {
+    app.bridge.clear_pointer_highlights();
 }
 
 #[tauri::command]
@@ -319,6 +372,11 @@ pub fn run() {
                     if let Some(overlay) = window.app_handle().get_webview_window("caption-overlay") {
                         let _ = overlay.close();
                     }
+                    if let Some(pointer_win) =
+                        window.app_handle().get_webview_window(POINTER_WINDOW_LABEL)
+                    {
+                        let _ = pointer_win.close();
+                    }
                 }
             }
         })
@@ -350,6 +408,12 @@ pub fn run() {
             update_caption_settings,
             push_caption_text,
             clear_captions,
+            get_pointer_snapshot,
+            set_pointer_enabled,
+            update_pointer_settings,
+            inject_pointer_instructions,
+            test_pointer_directive,
+            clear_pointer_highlights,
             get_logs,
             get_adb_info,
             adb_enable_usb_tunnel,

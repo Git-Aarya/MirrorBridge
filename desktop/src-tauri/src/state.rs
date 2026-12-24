@@ -155,6 +155,56 @@ pub struct CaptionSnapshot {
     pub entries: Vec<CaptionEntry>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PointerSettings {
+    pub enabled: bool,
+    pub send_grid_to_ai: bool,
+    pub filter_captions: bool,
+    pub hide_from_capture: bool,
+    pub highlight_ttl_ms: u64,
+    pub grid_cols: u8,
+    pub grid_rows: u8,
+    pub direct_silent_text_only: bool,
+}
+
+impl Default for PointerSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            send_grid_to_ai: true,
+            filter_captions: true,
+            hide_from_capture: true,
+            highlight_ttl_ms: 8000,
+            grid_cols: 10,
+            grid_rows: 6,
+            direct_silent_text_only: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PointerHighlight {
+    pub id: u64,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub label: String,
+    pub style: String, // "ring" | "box"
+    pub raw_key: String,
+    pub created_at_ms: u64,
+    pub expires_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PointerSnapshot {
+    pub settings: PointerSettings,
+    pub highlights: Vec<PointerHighlight>,
+    pub priming_prompt: String,
+    pub mic_injecting: bool,
+    pub mic_inject_status: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DirectLiveStatus {
     pub active: bool,
@@ -190,6 +240,10 @@ pub struct TelemetrySnapshot {
     pub calibrating_gate: bool,
     pub bt_echo_guard_active: bool,
     pub caption_overlay_visible: bool,
+    pub pointer_mode_enabled: bool,
+    pub pointer_grid_label: String,
+    pub mic_injecting: bool,
+    pub mic_inject_status: String,
     pub jitter_buffer_ms: f32,
     pub frame_width: u32,
     pub frame_height: u32,
@@ -214,6 +268,13 @@ pub struct BridgeState {
     pub caption_settings: RwLock<CaptionOverlaySettings>,
     pub captions: RwLock<VecDeque<CaptionEntry>>,
     pub caption_seq: AtomicU64,
+
+    // Optional Pointer / Screen Highlight Guidance Mode (off by default)
+    pub pointer_settings: RwLock<PointerSettings>,
+    pub pointer_highlights: RwLock<Vec<PointerHighlight>>,
+    pub pointer_seq: AtomicU64,
+    pub mic_injecting: AtomicBool,
+    pub mic_inject_status: RwLock<String>,
 
     // Broadcast channels for media & control
     pub video_tx: broadcast::Sender<Arc<Vec<u8>>>,
@@ -292,6 +353,11 @@ impl BridgeState {
             caption_settings: RwLock::new(CaptionOverlaySettings::default()),
             captions: RwLock::new(VecDeque::with_capacity(MAX_CAPTION_ENTRIES)),
             caption_seq: AtomicU64::new(1),
+            pointer_settings: RwLock::new(PointerSettings::default()),
+            pointer_highlights: RwLock::new(Vec::new()),
+            pointer_seq: AtomicU64::new(1),
+            mic_injecting: AtomicBool::new(false),
+            mic_inject_status: RwLock::new(String::new()),
             video_tx,
             pc_mic_tx,
             direct_mic_tx,
@@ -351,19 +417,47 @@ impl BridgeState {
         is_final: bool,
         source: impl Into<String>,
     ) {
-        let text = text.into();
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
+        let raw_text = text.into();
+        let trimmed_raw = raw_text.trim();
+        if trimmed_raw.is_empty() {
             return;
         }
         let speaker = speaker.into();
         let source = source.into();
+
+        // When Pointer Mode is active, parse any coordinate/grid tags into live screen highlights
+        // and strip coordinate markup from the displayed caption text.
+        let display_text = {
+            let pset = self.pointer_settings.read().clone();
+            if pset.enabled {
+                let parsed = crate::pointer::parse_and_strip_directives(
+                    trimmed_raw,
+                    pset.grid_cols,
+                    pset.grid_rows,
+                );
+                for dir in parsed.directives {
+                    self.push_pointer_directive(dir);
+                }
+                if pset.filter_captions {
+                    parsed.clean_text
+                } else {
+                    trimmed_raw.to_string()
+                }
+            } else {
+                trimmed_raw.to_string()
+            }
+        };
+
+        if display_text.trim().is_empty() {
+            return;
+        }
+
         let mut captions = self.captions.write();
 
         // Update trailing non-final entry from same speaker & source in place for smooth streaming
         if let Some(last) = captions.back_mut() {
             if !last.is_final && last.speaker == speaker && last.source == source {
-                last.text = trimmed.to_string();
+                last.text = display_text;
                 last.is_final = is_final;
                 last.ts_ms = now_ms();
                 return;
@@ -378,7 +472,7 @@ impl BridgeState {
             id,
             ts_ms: now_ms(),
             speaker,
-            text: trimmed.to_string(),
+            text: display_text,
             is_final,
             source,
         });
@@ -391,29 +485,103 @@ impl BridgeState {
         }
         let mut captions = self.captions.write();
         let now = now_ms();
-        if let Some(last) = captions.back_mut() {
+        let combined_for_parse = if let Some(last) = captions.back_mut() {
             if last.speaker == speaker
                 && last.source == source
                 && now.saturating_sub(last.ts_ms) < 2800
-                && last.text.len() < 220
+                && last.text.len() < 240
             {
                 last.text.push_str(delta);
                 last.ts_ms = now;
-                return;
+                Some(last.text.clone())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let target_text = if let Some(c) = combined_for_parse {
+            c
+        } else {
+            if captions.len() >= MAX_CAPTION_ENTRIES {
+                captions.pop_front();
+            }
+            let id = self.caption_seq.fetch_add(1, Ordering::Relaxed);
+            let txt = delta.trim_start().to_string();
+            captions.push_back(CaptionEntry {
+                id,
+                ts_ms: now,
+                speaker: speaker.to_string(),
+                text: txt.clone(),
+                is_final: false,
+                source: source.to_string(),
+            });
+            txt
+        };
+
+        let pset = self.pointer_settings.read().clone();
+        if pset.enabled {
+            let parsed = crate::pointer::parse_and_strip_directives(
+                &target_text,
+                pset.grid_cols,
+                pset.grid_rows,
+            );
+            if !parsed.directives.is_empty() {
+                if pset.filter_captions {
+                    if let Some(last) = captions.back_mut() {
+                        last.text = parsed.clean_text;
+                    }
+                }
+                drop(captions);
+                for dir in parsed.directives {
+                    self.push_pointer_directive(dir);
+                }
             }
         }
-        if captions.len() >= MAX_CAPTION_ENTRIES {
-            captions.pop_front();
+    }
+
+    pub fn push_pointer_directive(&self, dir: crate::pointer::ParsedDirective) {
+        let now = now_ms();
+        let ttl_ms = self.pointer_settings.read().highlight_ttl_ms;
+        let mut list = self.pointer_highlights.write();
+        list.retain(|h| h.expires_at_ms > now);
+
+        // Deduplicate streaming repeats of the same target cell/box by refreshing TTL & label
+        if let Some(existing) = list.iter_mut().find(|h| h.raw_key == dir.raw_key) {
+            if !dir.label.is_empty() {
+                existing.label = dir.label;
+            }
+            existing.expires_at_ms = now + ttl_ms.max(2000);
+            return;
         }
-        let id = self.caption_seq.fetch_add(1, Ordering::Relaxed);
-        captions.push_back(CaptionEntry {
-            id,
-            ts_ms: now,
-            speaker: speaker.to_string(),
-            text: delta.trim_start().to_string(),
-            is_final: false,
-            source: source.to_string(),
-        });
+
+        if list.len() >= 4 {
+            list.remove(0);
+        }
+        let id = self.pointer_seq.fetch_add(1, Ordering::Relaxed);
+        list.push(crate::pointer::directive_to_highlight(id, dir, ttl_ms));
+    }
+
+    pub fn clear_pointer_highlights(&self) {
+        self.pointer_highlights.write().clear();
+    }
+
+    pub fn pointer_snapshot(&self) -> PointerSnapshot {
+        let now = now_ms();
+        let settings = self.pointer_settings.read().clone();
+        let mut highlights = self.pointer_highlights.write();
+        highlights.retain(|h| h.expires_at_ms > now);
+        PointerSnapshot {
+            priming_prompt: crate::pointer::build_priming_prompt(
+                settings.grid_cols,
+                settings.grid_rows,
+            ),
+            settings,
+            highlights: highlights.clone(),
+            mic_injecting: self.mic_injecting.load(Ordering::Relaxed),
+            mic_inject_status: self.mic_inject_status.read().clone(),
+        }
     }
 
     pub fn clear_captions(&self) {
@@ -571,6 +739,17 @@ impl BridgeState {
             calibrating_gate: cal_until > now_ms(),
             bt_echo_guard_active: self.bt_echo_guard_active.load(Ordering::Relaxed),
             caption_overlay_visible: self.caption_settings.read().visible,
+            pointer_mode_enabled: self.pointer_settings.read().enabled,
+            pointer_grid_label: {
+                let p = self.pointer_settings.read();
+                format!(
+                    "A–{} × 1–{}",
+                    crate::pointer::col_letter(p.grid_cols.saturating_sub(1)),
+                    p.grid_rows
+                )
+            },
+            mic_injecting: self.mic_injecting.load(Ordering::Relaxed),
+            mic_inject_status: self.mic_inject_status.read().clone(),
             jitter_buffer_ms,
             frame_width,
             frame_height,

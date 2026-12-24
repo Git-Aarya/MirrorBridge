@@ -86,6 +86,7 @@ Consumer desktop clients for **Gemini** and **ChatGPT** often restrict real-time
 - **Bidirectional Headset Audio Engine**: Native WASAPI / CoreAudio (`cpal`) 16 kHz mono PCM16 pipeline featuring an **adaptive ambient noise gate** (default `120`, 280 ms hysteresis hold, 60 ms release, 2-second room calibration) and Push-to-Talk.
 - **Windows Bluetooth A2DP Sink + Per-Session Volume/Mute**: Built-in WinRT `AudioPlaybackConnection` receiver paired with CoreAudio `IAudioSessionManager2` / `ISimpleAudioVolume` controls so you can adjust or mute *only* incoming phone audio inside MirrorBridge.
 - **Embedded Zero-Install Mobile Web Receiver**: Served directly from the Rust server at `GET /` with rotating **6-digit PIN** authentication and mDNS (`_mirrorbridge._tcp.local.`).
+- **Optional Click-Through Pointer Guidance Mode (`Ctrl+Shift+G`, Off by Default)**: Let the AI highlight exact buttons or regions directly on your PC monitor with animated cyan callouts. Automatically adapts a dynamic aspect-ratio coordinate grid (`A–J × 1–6` on 16:10, `A–K × 1–6` on 16:9, `A–N × 1–6` on 21:9, portrait-aware) stamped strictly onto the outbound AI frame (invisible on your screen), parses `[[C4 "Label"]]` / box directives while stripping coordinate tags from live captions, supports **silent mic instruction injection** (synthesized locally into the outgoing AI mic stream without playing on your headset), and hooks native `highlight_screen` tool calls + optional silent text-only mode in Direct Live.
 - **Optional Zero-Phone Direct Live Mode**: Stream your PC screen + headset directly to the **Gemini Multimodal Live API** or **OpenAI Realtime API** (API keys stay strictly in RAM — never saved to disk).
 
 ### Mobile (`mobile/android/`, `mobile/android-lsposed/`, `mobile/ios/`)
@@ -199,6 +200,7 @@ open MirrorBridge.xcodeproj
 | :--- | :--- |
 | `Ctrl + Shift + P` | Toggle **Privacy Shutter** (instantly blanks PC screen on phone) |
 | `Ctrl + Shift + C` | Toggle optional **Minimal Floating Caption Overlay** |
+| `Ctrl + Shift + G` | Toggle optional **Pointer Guidance Mode** (click-through AI screen highlights) |
 
 ---
 

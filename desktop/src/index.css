@@ -102,22 +102,23 @@ body,
 .telemetry-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   flex-wrap: nowrap;
 }
 
 .stat-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
-  border-radius: 7px;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .stat-chip strong {
@@ -167,7 +168,8 @@ body,
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 /* Main Workspace Grid */
@@ -611,10 +613,13 @@ button.btn-sm {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   font-family: var(--mono);
   font-size: 11px;
   color: var(--text-muted);
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .log-drawer-body {
@@ -819,5 +824,128 @@ body.overlay-mode #root {
 
 .caption-minimal:hover .caption-minimal-idle {
   color: rgba(255, 255, 255, 0.55);
+}
+
+/* Optional Click-Through Full-Monitor Pointer Guidance Overlay */
+.pointer-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background: transparent;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.pointer-target {
+  position: absolute;
+  pointer-events: none;
+  transition: opacity 0.45s ease, transform 0.25s ease;
+  animation: pointer-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pointer-target.fading {
+  opacity: 0;
+}
+
+.pointer-target.style-box {
+  border-radius: 14px;
+  border: 2.5px solid #22d3ee;
+  background: rgba(34, 211, 238, 0.08);
+  box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.35), 0 0 28px rgba(34, 211, 238, 0.42),
+    inset 0 0 18px rgba(34, 211, 238, 0.16);
+}
+
+.pointer-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: #67e8f9;
+  border-style: solid;
+  border-width: 0;
+}
+.pointer-corner.tl { top: -3px; left: -3px; border-top-width: 3px; border-left-width: 3px; border-top-left-radius: 10px; }
+.pointer-corner.tr { top: -3px; right: -3px; border-top-width: 3px; border-right-width: 3px; border-top-right-radius: 10px; }
+.pointer-corner.bl { bottom: -3px; left: -3px; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 10px; }
+.pointer-corner.br { bottom: -3px; right: -3px; border-bottom-width: 3px; border-right-width: 3px; border-bottom-right-radius: 10px; }
+
+.pointer-target.style-ring {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pointer-ring-core {
+  position: relative;
+  width: min(86%, 118px);
+  height: min(86%, 118px);
+  aspect-ratio: 1;
+  border-radius: 999px;
+  border: 3px solid #22d3ee;
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.16) 0%, rgba(34, 211, 238, 0.02) 70%);
+  box-shadow: 0 0 26px rgba(34, 211, 238, 0.55), inset 0 0 14px rgba(34, 211, 238, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pointer-ring-pulse {
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 2px solid rgba(34, 211, 238, 0.75);
+  animation: pointer-ripple 1.5s ease-out infinite;
+}
+
+.pointer-ring-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #67e8f9;
+  box-shadow: 0 0 14px #22d3ee;
+}
+
+.pointer-callout {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.92);
+  border: 1.5px solid rgba(34, 211, 238, 0.78);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 18px rgba(34, 211, 238, 0.28);
+}
+
+.pointer-callout.above {
+  bottom: calc(100% + 10px);
+}
+
+.pointer-callout.below {
+  top: calc(100% + 10px);
+}
+
+.pointer-callout-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #22d3ee;
+  box-shadow: 0 0 8px #22d3ee;
+}
+
+@keyframes pointer-pop {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes pointer-ripple {
+  0% { transform: scale(0.95); opacity: 0.85; }
+  100% { transform: scale(1.38); opacity: 0; }
 }
 

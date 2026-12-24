@@ -13,19 +13,20 @@ MirrorBridge/
 ├── shared/
 │   └── PROTOCOL.md                 # Canonical v1 wire protocol (read this before changing networking/media)
 ├── desktop/                        # Windows & macOS desktop app (Rust + Tauri v2 + React/TypeScript)
-│   ├── src/                        # Studio HUD + optional draggable floating caption overlay (?view=overlay / #overlay)
+│   ├── src/                        # Studio HUD + optional caption overlay (#overlay) & click-through pointer overlay (#pointer)
 │   └── src-tauri/
 │       ├── assets/mobile_web.html  # Embedded zero-install mobile web viewer (served at GET /)
 │       └── src/
 │           ├── protocol.rs         # Binary 9-byte LE frames + JSON control framing
-│           ├── state.rs            # Shared runtime state, telemetry, captions, audio ring buffer
-│           ├── capture.rs          # xcap screen capture + 48x27 luma delta frame-skipping
+│           ├── state.rs            # Shared runtime state, telemetry, captions, pointer highlights, audio ring buffer
+│           ├── capture.rs          # xcap screen capture + 48x27 luma delta frame-skipping + optional dynamic AI grid stamp
 │           ├── audio.rs            # cpal WASAPI/CoreAudio engine + adaptive noise gate & 280ms hysteresis
 │           ├── server.rs           # axum HTTP/WS server, 6-digit PIN auth, QR SVG, mDNS
 │           ├── adb.rs              # ADB device scan, wired USB reverse tunnel, experimental virtual display helper
 │           ├── bluetooth.rs        # Windows WinRT AudioPlaybackConnection A2DP sink + per-session WASAPI volume/mute
 │           ├── captions.rs         # Optional minimal draggable floating caption overlay window (zero-STT)
-│           └── direct_live.rs      # Optional zero-phone Gemini Multimodal Live & OpenAI Realtime client
+│           ├── pointer.rs          # Optional Pointer Guidance Mode (dynamic grid, directive parser, silent mic TTS injection, click-through overlay)
+│           └── direct_live.rs      # Optional zero-phone Gemini Multimodal Live & OpenAI Realtime client (with highlight_screen tool)
 ├── mobile/
 │   ├── android/                    # Native Kotlin + Compose companion (AudioPlaybackCapture, LiveCaptionAccessibilityService, PiP, IPC)
 │   ├── android-lsposed/            # Optional rooted Android LSPosed module (Camera2 + AudioRecord + AudioTrack hooks)
@@ -86,7 +87,7 @@ xcodegen generate     # Generates MirrorBridge.xcodeproj (App + ReplayKit Broadc
 
 1. **Always build standalone desktop binaries with `--features custom-protocol`**: Without `custom-protocol`, Tauri v2 sets `cfg(dev)` and points WebView2/WKWebView at `http://localhost:1420` instead of the bundled `desktop/dist` assets.
 2. **Keep Tauri window-creation and I/O commands `async fn`**: On Windows WebView2, calling `WebviewWindowBuilder::build()` inside a synchronous `#[tauri::command]` deadlocks the COM UI thread and renders a blank white window. Use `async fn` for window builders and `tokio::task::spawn_blocking` for ADB, Bluetooth, monitor, and audio enumeration.
-3. **Overlay routing uses hash `#overlay`**: Embedded custom-protocol asset lookup reliably resolves `index.html#overlay` (supported alongside `?view=overlay` in `desktop/src/main.tsx`). Transparent overlay support on macOS requires `macOSPrivateApi: true` in `tauri.conf.json` paired with `tauri = { features = ["macos-private-api"] }` in `Cargo.toml`.
+3. **Overlay routing uses hash `#overlay` / `#pointer`**: Embedded custom-protocol asset lookup reliably resolves `index.html#overlay` (caption overlay) and `index.html#pointer` (full-monitor click-through pointer overlay, supported alongside `?view=overlay` / `?view=pointer` in `desktop/src/main.tsx`). Transparent overlay support on macOS requires `macOSPrivateApi: true` in `tauri.conf.json` paired with `tauri = { features = ["macos-private-api"] }` in `Cargo.toml`.
 4. **Audio noise gate & Bluetooth stability**: Default PC mic noise gate is `0.12` (`120`) with adaptive ambient floor tracking, `280 ms` hold / `60 ms` release hysteresis, and a `>= 120` floor guard when Windows Bluetooth A2DP Sink is active. Lowering the default back near `0.012` causes room-noise sputtering and Bluetooth audio breakup.
 5. **Respect mobile OS sandbox boundaries**:
    - **Unrooted Android** cannot inject into another app's `Camera2` or `AudioRecord`, and Gemini Live currently disables Android's "Share a single app" picker (`createConfigForDefaultDisplay()`). Background phone multitasking on unrooted devices is currently deferred — lean on visible Screen Share, wired USB (`adb reverse`), `LiveCaptionAccessibilityService` (zero-STT text relay), `AudioPlaybackCapture`, and Windows Bluetooth A2DP Sink (with in-app per-session volume/mute).
@@ -99,5 +100,5 @@ xcodegen generate     # Generates MirrorBridge.xcodeproj (App + ReplayKit Broadc
 
 - **Stay lightweight**: Keep binaries, RAM usage, and dependency trees small (native Rust/Tauri, Kotlin, Swift — avoid heavy runtimes like Electron).
 - **Security & privacy**: Keep 6-digit PIN auth on WebSocket handshakes, keep Privacy Shutter (`Ctrl+Shift+P`) instant, and never persist user API keys to disk (RAM-only).
-- **Optional UI stays optional**: Features like the floating caption overlay (`Ctrl+Shift+C`) should stay non-intrusive and default off unless enabled by the user.
+- **Optional UI stays optional**: Features like the floating caption overlay (`Ctrl+Shift+C`) and Pointer Guidance Mode (`Ctrl+Shift+G`) should stay non-intrusive and default off unless enabled by the user.
 - **Git commits**: Use clear conventional commit messages (`feat(...)`, `fix(...)`, `docs(...)`, `chore(...)`) without automated AI sign-off or co-author trailers.
