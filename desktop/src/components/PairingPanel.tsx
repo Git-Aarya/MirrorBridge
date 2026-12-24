@@ -328,12 +328,26 @@ export const PairingPanel: React.FC<Props> = ({
 
             <div className="audio-channel">
               <div className="channel-title" style={{ color: "#22d3ee" }}>
-                <Airplay size={14} /> iPhone: AirPlay
+                <Smartphone size={14} /> iPhone: MirrorBridge app over Wi-Fi
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                Pair the iOS app with the QR code, then tap the round Audio button and choose Start
+                Broadcast. App sound from the iPhone plays through the output chosen under AI Voice →
+                Headset.
+              </div>
+              <span className={`cap-pill ${client?.status.audio_capture_active ? "on" : ""}`}>
+                {client?.status.audio_capture_active ? "Phone audio on" : "Phone audio off"}
+              </span>
+            </div>
+
+            <div className="audio-channel">
+              <div className="channel-title" style={{ color: "#22d3ee" }}>
+                <Airplay size={14} /> iPhone without the app: AirPlay
               </div>
               <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
                 Turn on AirPlay Receiver on this Mac. On the iPhone, open Control Center, touch and
                 hold the media controls, tap the AirPlay icon and choose this Mac. Some live voice
-                calls stay on the iPhone; if yours does, use the MirrorBridge iOS app or Direct Live.
+                calls stay on the iPhone; if yours does, use Direct Live.
               </div>
               <button className="btn-sm btn-accent" onClick={() => onOpenSettings("airplay")}>
                 Open AirPlay Settings

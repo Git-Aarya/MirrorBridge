@@ -257,16 +257,27 @@ async fn handle_socket(socket: WebSocket, addr: SocketAddr, state: Arc<BridgeSta
         return;
     }
 
-    *state.connected_client.write() = Some(ConnectedClientInfo {
-        session_id: session_id.clone(),
-        device_name: device_name.clone(),
-        platform: platform.clone(),
-        remote_addr: addr.to_string(),
-        via_usb_adb,
-        connected_at_ms: now_ms(),
-        capabilities,
-        status: ClientRuntimeStatus::default(),
-    });
+    // The iOS broadcast extension opens a second, audio-only connection next to the viewer. Keep
+    // the viewer as the connected client, and don't send video the extension has no use for.
+    let audio_only = !capabilities.screen_viewer && capabilities.audio_playback_capture;
+    {
+        let mut client = state.connected_client.write();
+        match client.as_mut() {
+            Some(viewer) if audio_only => viewer.status.audio_capture_active = true,
+            _ => {
+                *client = Some(ConnectedClientInfo {
+                    session_id: session_id.clone(),
+                    device_name: device_name.clone(),
+                    platform: platform.clone(),
+                    remote_addr: addr.to_string(),
+                    via_usb_adb,
+                    connected_at_ms: now_ms(),
+                    capabilities,
+                    status: ClientRuntimeStatus::default(),
+                });
+            }
+        }
+    }
 
     state.push_log(
         "info",
@@ -280,7 +291,7 @@ async fn handle_socket(socket: WebSocket, addr: SocketAddr, state: Arc<BridgeSta
     );
 
     // Send latest frame immediately so mobile viewer renders instantly without waiting for screen motion
-    if !state.config.read().shutter_active {
+    if !audio_only && !state.config.read().shutter_active {
         let initial_frame = state.latest_frame.read().as_ref().map(|f| {
             crate::protocol::encode_binary_frame(
                 crate::protocol::MSG_VIDEO_JPEG,
@@ -308,7 +319,7 @@ async fn handle_socket(socket: WebSocket, addr: SocketAddr, state: Arc<BridgeSta
                     }
                 }
             }
-            v = video_rx.recv() => {
+            v = video_rx.recv(), if !audio_only => {
                 match v {
                     Ok(frame) => {
                         if ws_tx.send(Message::Binary((*frame).clone())).await.is_err() {
@@ -319,7 +330,7 @@ async fn handle_socket(socket: WebSocket, addr: SocketAddr, state: Arc<BridgeSta
                     Err(_) => break,
                 }
             }
-            a = mic_rx.recv() => {
+            a = mic_rx.recv(), if !audio_only => {
                 match a {
                     Ok(chunk) => {
                         if ws_tx.send(Message::Binary((*chunk).clone())).await.is_err() {
@@ -409,6 +420,10 @@ async fn handle_socket(socket: WebSocket, addr: SocketAddr, state: Arc<BridgeSta
         if guard.as_ref().map(|c| c.session_id.as_str()) == Some(session_id.as_str()) {
             *guard = None;
             state.rtt_ms.store(0, Ordering::Relaxed);
+        } else if audio_only {
+            if let Some(viewer) = guard.as_mut() {
+                viewer.status.audio_capture_active = false;
+            }
         }
     }
     state.push_log("info", "client", format!("Disconnected {}", device_name));
@@ -549,5 +564,61 @@ mod tests {
         assert_eq!(cap_final.entries.last().unwrap().text, "Tap Save now.");
         let ptr_after = state.pointer_snapshot();
         assert!(ptr_after.highlights.iter().any(|h| h.raw_key == "H3"));
+    }
+
+    #[tokio::test]
+    async fn ios_audio_connection_keeps_the_viewer_paired() {
+        let state = BridgeState::new(0);
+        *state.pin.write() = "654321".to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ws_url = format!("ws://{}/ws", listener.local_addr().unwrap());
+        let router = build_router(state.clone());
+        tokio::spawn(async move {
+            let _ = axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
+        });
+
+        let hello = |name: &str, viewer: bool| {
+            TMsg::Text(format!(
+                r#"{{"type":"hello","pin":"654321","device_name":"{name}","platform":"ios","capabilities":{{"screen_viewer":{viewer},"audio_playback_capture":true}}}}"#
+            ))
+        };
+        let client = || state.connected_client.read().clone();
+
+        let (mut viewer, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
+        viewer.send(hello("Viewer", true)).await.unwrap();
+        viewer.next().await.unwrap().unwrap();
+        let (mut audio, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
+        audio.send(hello("Audio", false)).await.unwrap();
+        audio.next().await.unwrap().unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let paired = client().unwrap();
+        assert_eq!(paired.device_name, "Viewer");
+        assert!(paired.status.audio_capture_active);
+
+        // Video goes to the viewer only, and the extension's audio reaches the headset buffer.
+        let frame = encode_binary_frame(MSG_VIDEO_JPEG, 1, &[0xFF, 0xD8]);
+        let _ = state.video_tx.send(Arc::new(frame));
+        audio
+            .send(TMsg::Binary(encode_binary_frame(MSG_AUDIO_PHONE_AI, 1, &[1, 0, 2, 0])))
+            .await
+            .unwrap();
+        let mut audio_got_video = false;
+        while let Ok(Some(Ok(msg))) =
+            tokio::time::timeout(Duration::from_millis(200), audio.next()).await
+        {
+            audio_got_video |= matches!(msg, TMsg::Binary(_));
+        }
+        assert!(!audio_got_video);
+        assert_eq!(state.phone_audio_ring.lock().len(), 2);
+
+        audio.close(None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let paired = client().expect("stopping audio must not unpair the viewer");
+        assert_eq!(paired.device_name, "Viewer");
+        assert!(!paired.status.audio_capture_active);
     }
 }
