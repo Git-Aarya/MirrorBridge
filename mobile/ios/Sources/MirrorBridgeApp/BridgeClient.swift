@@ -163,6 +163,7 @@ public final class BridgeClient: ObservableObject {
         userInitiatedDisconnect = false
         reconnectAttempt = 0
         state = .connecting
+        currentFrame = nil
         latencyMs = nil
         currentFPS = 0
         fpsWindowStart = Date()
@@ -342,7 +343,10 @@ public final class BridgeClient: ObservableObject {
             case let .authErr(err):
                 userInitiatedDisconnect = true
                 tearDownSocket(clearError: false)
-                state = .error("Authentication rejected: \(err.reason)")
+                currentFrame = nil
+                state = .error(err.reason == "invalid_pin"
+                    ? "The PIN has changed. Scan the QR code on your computer again."
+                    : "The computer refused the connection: \(err.reason)")
 
             case let .ping(tsMs):
                 sendControlMessage(.pong(tsMs: tsMs))
@@ -445,7 +449,8 @@ public final class BridgeClient: ObservableObject {
         if closeCode.rawValue == BridgeProtocolConstants.authErrorCloseCode {
             userInitiatedDisconnect = true
             tearDownSocket(clearError: false)
-            state = .error("Invalid pairing PIN (close code 4001).")
+            currentFrame = nil
+            state = .error("The PIN has changed. Scan the QR code on your computer again.")
             return
         }
 
