@@ -877,8 +877,10 @@ body.overlay-mode #root {
 
 .pointer-ring-core {
   position: relative;
-  width: min(86%, 118px);
-  height: min(86%, 118px);
+  width: min(92%, 78px);
+  height: min(92%, 78px);
+  min-width: 44px;
+  min-height: 44px;
   aspect-ratio: 1;
   border-radius: 999px;
   border: 3px solid #22d3ee;

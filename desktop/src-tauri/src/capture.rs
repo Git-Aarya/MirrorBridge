@@ -102,7 +102,7 @@ pub fn encode_frame_jpeg_with_grid(
     rgba: RgbaImage,
     max_width: u32,
     quality: u8,
-    grid: Option<(u8, u8)>,
+    grid: Option<(u8, u8, bool)>,
 ) -> Result<(Vec<u8>, u32, u32), String> {
     let orig_w = rgba.width();
     let orig_h = rgba.height();
@@ -117,10 +117,12 @@ pub fn encode_frame_jpeg_with_grid(
         dyn_img
     };
 
-    let mut rgb = resized.to_rgb8();
-    if let Some((cols, rows)) = grid {
-        crate::pointer::stamp_reference_grid(&mut rgb, cols, rows);
-    }
+    let rgb = resized.to_rgb8();
+    let rgb = if let Some((cols, rows, show_banner)) = grid {
+        crate::pointer::stamp_reference_grid(&rgb, cols, rows, show_banner)
+    } else {
+        rgb
+    };
     let out_w = rgb.width();
     let out_h = rgb.height();
 
@@ -161,6 +163,7 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
     tokio::spawn(async move {
         let mut last_grid: Option<Vec<u8>> = None;
         let mut last_sent_ms: u64 = 0;
+        let mut last_pointer_rev: u64 = u64::MAX;
         let mut rate_window_start = Instant::now();
         let mut frames_in_window: u64 = 0;
 
@@ -207,39 +210,56 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
             let jpeg_quality = cfg.jpeg_quality;
             let delta_skip = cfg.delta_skip_enabled;
             let prev_grid = last_grid.clone();
-            let force_keyframe = now_ms().saturating_sub(last_sent_ms) >= KEYFRAME_INTERVAL_MS;
+            let curr_pointer_rev = state.pointer_frame_rev.load(Ordering::Relaxed);
+            let pointer_changed = curr_pointer_rev != last_pointer_rev;
+            let force_keyframe =
+                pointer_changed || now_ms().saturating_sub(last_sent_ms) >= KEYFRAME_INTERVAL_MS;
             let pointer_grid_opt = {
                 let p = state.pointer_settings.read();
                 if p.enabled && p.send_grid_to_ai {
-                    Some((p.grid_cols, p.grid_rows))
+                    Some((p.grid_density.clone(), p.show_ai_banner))
                 } else {
                     None
                 }
             };
 
+            let pointer_density = state.pointer_settings.read().grid_density.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let img = capture_selected_monitor(monitor_id)?;
+                let (live_cols, live_rows) = crate::pointer::compute_grid_dimensions(
+                    img.width(),
+                    img.height(),
+                    &pointer_density,
+                );
                 let curr_grid = compute_luma_grid(&img);
                 if delta_skip && !force_keyframe {
                     if let Some(ref prev) = prev_grid {
                         let diff = luma_grid_diff(prev, &curr_grid);
                         if diff < DELTA_THRESHOLD {
-                            return Ok::<_, String>((None, curr_grid));
+                            return Ok::<_, String>((None, curr_grid, (live_cols, live_rows)));
                         }
                     }
                 }
-                let dyn_grid = pointer_grid_opt.map(|_| {
-                    crate::pointer::compute_grid_dimensions(img.width(), img.height())
+                let dyn_grid = pointer_grid_opt.map(|(_density, show_banner)| {
+                    (live_cols, live_rows, show_banner)
                 });
                 let (jpeg, w, h) =
                     encode_frame_jpeg_with_grid(img, max_width, jpeg_quality, dyn_grid)?;
-                Ok((Some((jpeg, w, h)), curr_grid))
+                Ok((Some((jpeg, w, h)), curr_grid, (live_cols, live_rows)))
             })
             .await;
 
             match result {
-                Ok(Ok((Some((jpeg, w, h)), grid))) => {
+                Ok(Ok((Some((jpeg, w, h)), grid, (live_cols, live_rows)))) => {
+                    {
+                        let mut ps = state.pointer_settings.write();
+                        if ps.grid_cols != live_cols || ps.grid_rows != live_rows {
+                            ps.grid_cols = live_cols;
+                            ps.grid_rows = live_rows;
+                        }
+                    }
                     last_grid = Some(grid);
+                    last_pointer_rev = curr_pointer_rev;
                     let ts = now_ms();
                     last_sent_ms = ts;
 
@@ -260,7 +280,14 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                         .fetch_add(frame_len, Ordering::Relaxed);
                     frames_in_window += 1;
                 }
-                Ok(Ok((None, grid))) => {
+                Ok(Ok((None, grid, (live_cols, live_rows)))) => {
+                    {
+                        let mut ps = state.pointer_settings.write();
+                        if ps.grid_cols != live_cols || ps.grid_rows != live_rows {
+                            ps.grid_cols = live_cols;
+                            ps.grid_rows = live_rows;
+                        }
+                    }
                     last_grid = Some(grid);
                     state.frames_skipped.fetch_add(1, Ordering::Relaxed);
                 }

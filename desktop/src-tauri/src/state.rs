@@ -155,10 +155,22 @@ pub struct CaptionSnapshot {
     pub entries: Vec<CaptionEntry>,
 }
 
+fn default_grid_density() -> String {
+    "fine".to_string()
+}
+
+fn default_show_ai_banner() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PointerSettings {
     pub enabled: bool,
     pub send_grid_to_ai: bool,
+    #[serde(default = "default_show_ai_banner")]
+    pub show_ai_banner: bool,
+    #[serde(default = "default_grid_density")]
+    pub grid_density: String, // "standard" | "fine" | "ultra"
     pub filter_captions: bool,
     pub hide_from_capture: bool,
     pub highlight_ttl_ms: u64,
@@ -172,11 +184,13 @@ impl Default for PointerSettings {
         Self {
             enabled: false,
             send_grid_to_ai: true,
+            show_ai_banner: true,
+            grid_density: "fine".to_string(),
             filter_captions: true,
             hide_from_capture: true,
             highlight_ttl_ms: 8000,
-            grid_cols: 10,
-            grid_rows: 6,
+            grid_cols: 19,
+            grid_rows: 12,
             direct_silent_text_only: false,
         }
     }
@@ -273,6 +287,7 @@ pub struct BridgeState {
     pub pointer_settings: RwLock<PointerSettings>,
     pub pointer_highlights: RwLock<Vec<PointerHighlight>>,
     pub pointer_seq: AtomicU64,
+    pub pointer_frame_rev: AtomicU64,
     pub mic_injecting: AtomicBool,
     pub mic_inject_status: RwLock<String>,
 
@@ -356,6 +371,7 @@ impl BridgeState {
             pointer_settings: RwLock::new(PointerSettings::default()),
             pointer_highlights: RwLock::new(Vec::new()),
             pointer_seq: AtomicU64::new(1),
+            pointer_frame_rev: AtomicU64::new(0),
             mic_injecting: AtomicBool::new(false),
             mic_inject_status: RwLock::new(String::new()),
             video_tx,
@@ -426,8 +442,9 @@ impl BridgeState {
         let source = source.into();
 
         // When Pointer Mode is active, parse any coordinate/grid tags into live screen highlights
-        // and strip coordinate markup from the displayed caption text.
-        let display_text = {
+        // and strip coordinate markup (both bracketed and natural spoken cues like "point at H3")
+        // from the displayed caption text.
+        let (display_text, had_directives) = {
             let pset = self.pointer_settings.read().clone();
             if pset.enabled {
                 let parsed = crate::pointer::parse_and_strip_directives(
@@ -435,24 +452,34 @@ impl BridgeState {
                     pset.grid_cols,
                     pset.grid_rows,
                 );
+                let found = !parsed.directives.is_empty();
                 for dir in parsed.directives {
                     self.push_pointer_directive(dir);
                 }
                 if pset.filter_captions {
-                    parsed.clean_text
+                    (parsed.clean_text, found)
                 } else {
-                    trimmed_raw.to_string()
+                    (trimmed_raw.to_string(), found)
                 }
             } else {
-                trimmed_raw.to_string()
+                (trimmed_raw.to_string(), false)
             }
         };
 
+        let mut captions = self.captions.write();
+
         if display_text.trim().is_empty() {
+            // If a streaming non-final partial like "Okay, point at" resolved entirely into a
+            // stripped coordinate directive ("Okay, point at H3"), remove the stale partial entry.
+            if had_directives {
+                if let Some(last) = captions.back() {
+                    if !last.is_final && last.speaker == speaker && last.source == source {
+                        captions.pop_back();
+                    }
+                }
+            }
             return;
         }
-
-        let mut captions = self.captions.write();
 
         // Update trailing non-final entry from same speaker & source in place for smooth streaming
         if let Some(last) = captions.back_mut() {
@@ -529,7 +556,9 @@ impl BridgeState {
             );
             if !parsed.directives.is_empty() {
                 if pset.filter_captions {
-                    if let Some(last) = captions.back_mut() {
+                    if parsed.clean_text.trim().is_empty() {
+                        captions.pop_back();
+                    } else if let Some(last) = captions.back_mut() {
                         last.text = parsed.clean_text;
                     }
                 }

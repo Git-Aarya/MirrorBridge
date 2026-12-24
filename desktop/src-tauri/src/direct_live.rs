@@ -152,9 +152,10 @@ async fn run_gemini_live(
     // Send BidiGenerateContentSetup (attaches native highlight_screen tool & optional silent TEXT mode when Pointer Mode is active)
     let pointer_cfg = state.pointer_settings.read().clone();
     let effective_prompt = if pointer_cfg.enabled {
+        let last_col = crate::pointer::col_letter(pointer_cfg.grid_cols.saturating_sub(1));
         format!(
-            "{}\n\nPOINTER GUIDANCE ACTIVE: When showing the user where to click or look on screen, call the `highlight_screen` tool with normalized 0-1000 coordinates (x, y, width, height) and a short label. Never read coordinates aloud.",
-            system_prompt
+            "{}\n\nMIRRORBRIDGE POINTER OVERLAY ACTIVE (Grid A–{} × 1–{}): You CAN highlight and point directly on the user's PC screen by calling the `highlight_screen` tool with normalized 0-1000 coordinates (x, y, width, height) and a short label. NEVER say you cannot highlight, draw, or point on screen. Whenever the user asks where something is, how to do something, or asks you to show or point at anything on screen, ALWAYS proactively call `highlight_screen` right away without waiting to be reminded. Never read coordinates aloud.",
+            system_prompt, last_col, pointer_cfg.grid_rows
         )
     } else {
         system_prompt

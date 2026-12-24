@@ -529,5 +529,25 @@ mod tests {
         assert_eq!(ptr_snap.highlights.len(), 1);
         assert_eq!(ptr_snap.highlights[0].raw_key, "C4");
         assert_eq!(ptr_snap.highlights[0].label, "Save");
+
+        // Verify streaming spoken cue ("Okay, point at" -> "Okay, point at H3.") creates H3 highlight
+        // AND clears the partial coordinate chatter from captions completely
+        ws.send(TMsg::Text(
+            r#"{"type":"caption","speaker":"ai","text":"Okay, point at","is_final":false}"#.into(),
+        ))
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        ws.send(TMsg::Text(
+            r#"{"type":"caption","speaker":"ai","text":"Okay, point at H3.","is_final":true}"#
+                .into(),
+        ))
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let cap_final = state.caption_snapshot();
+        assert_eq!(cap_final.entries.last().unwrap().text, "Tap Save now.");
+        let ptr_after = state.pointer_snapshot();
+        assert!(ptr_after.highlights.iter().any(|h| h.raw_key == "H3"));
     }
 }

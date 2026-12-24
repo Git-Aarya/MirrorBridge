@@ -58,11 +58,13 @@ let previewCaptions: CaptionOverlaySettings = {
 let previewPointer: PointerSettings = {
   enabled: false,
   send_grid_to_ai: true,
+  show_ai_banner: true,
+  grid_density: "fine",
   filter_captions: true,
   hide_from_capture: true,
   highlight_ttl_ms: 8000,
-  grid_cols: 10,
-  grid_rows: 6,
+  grid_cols: 19,
+  grid_rows: 12,
   direct_silent_text_only: false,
 };
 
@@ -92,7 +94,7 @@ function mockTelemetry(): TelemetrySnapshot {
     bt_echo_guard_active: false,
     caption_overlay_visible: previewCaptions.visible,
     pointer_mode_enabled: previewPointer.enabled,
-    pointer_grid_label: "A–J × 1–6",
+    pointer_grid_label: "A–S × 1–12",
     mic_injecting: false,
     mic_inject_status: "",
     jitter_buffer_ms: 28.4,

@@ -43,6 +43,8 @@ export interface CaptionSnapshot {
 export interface PointerSettings {
   enabled: boolean;
   send_grid_to_ai: boolean;
+  show_ai_banner: boolean;
+  grid_density: "standard" | "fine" | "ultra" | string;
   filter_captions: boolean;
   hide_from_capture: boolean;
   highlight_ttl_ms: number;

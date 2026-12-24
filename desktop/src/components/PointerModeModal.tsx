@@ -24,7 +24,7 @@ export const PointerModeModal: React.FC<Props> = ({
 }) => {
   const [snap, setSnap] = useState<PointerSnapshot | null>(null);
   const [testInput, setTestInput] = useState<string>(
-    'Click the highlighted area right here [[E3 "Click Here"]] to continue.',
+    'Okay, point at H6, click the highlighted button here.',
   );
 
   useEffect(() => {
@@ -104,17 +104,38 @@ export const PointerModeModal: React.FC<Props> = ({
               <div>
                 <div style={{ fontWeight: 600, fontSize: 12 }}>
                   <Grid size={12} style={{ display: "inline", marginRight: 5 }} />
-                  Reference Grid on AI Stream
+                  Grid Precision ({s.grid_cols}×{s.grid_rows})
                 </div>
                 <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  Stamped only onto outbound JPEG — invisible on your PC monitor
+                  4-edge outer rulers on AI stream — invisible on PC monitor
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                {(["standard", "fine", "ultra"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    className={`btn-sm ${s.grid_density === mode ? "btn-active" : ""}`}
+                    style={{ padding: "4px 7px", fontSize: 10, textTransform: "capitalize" }}
+                    onClick={() => patch({ grid_density: mode, send_grid_to_ai: true })}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="device-row">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 12 }}>Live AI Rule Banner</div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                  Top strip on AI frame so AI never forgets or refuses to point
                 </div>
               </div>
               <button
-                className={`btn-sm ${s.send_grid_to_ai ? "btn-active" : ""}`}
-                onClick={() => patch({ send_grid_to_ai: !s.send_grid_to_ai })}
+                className={`btn-sm ${s.show_ai_banner ? "btn-active" : ""}`}
+                onClick={() => patch({ show_ai_banner: !s.show_ai_banner })}
               >
-                {s.send_grid_to_ai ? "ON" : "OFF"}
+                {s.show_ai_banner ? "ON" : "OFF"}
               </button>
             </div>
 
@@ -122,7 +143,7 @@ export const PointerModeModal: React.FC<Props> = ({
               <div>
                 <div style={{ fontWeight: 600, fontSize: 12 }}>Filter Coordinates in Captions</div>
                 <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  Strips <code>[[C4]]</code> &amp; coordinate tags from floating text
+                  Strips <code>[[H6]]</code> &amp; spoken &ldquo;point at H6&rdquo; from captions
                 </div>
               </div>
               <button
@@ -137,7 +158,7 @@ export const PointerModeModal: React.FC<Props> = ({
               <div>
                 <div style={{ fontWeight: 600, fontSize: 12 }}>Hide Overlay from Capture</div>
                 <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  Prevents AI from seeing its own cyan highlights (no feedback loop)
+                  Prevents AI from seeing its own cyan highlights (no loop)
                 </div>
               </div>
               <button
@@ -145,6 +166,21 @@ export const PointerModeModal: React.FC<Props> = ({
                 onClick={() => patch({ hide_from_capture: !s.hide_from_capture })}
               >
                 {s.hide_from_capture ? "ON" : "OFF"}
+              </button>
+            </div>
+
+            <div className="device-row">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 12 }}>Reference Grid on AI Stream</div>
+                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                  Toggle outer coordinate rulers &amp; gridlines on outbound JPEG
+                </div>
+              </div>
+              <button
+                className={`btn-sm ${s.send_grid_to_ai ? "btn-active" : ""}`}
+                onClick={() => patch({ send_grid_to_ai: !s.send_grid_to_ai })}
+              >
+                {s.send_grid_to_ai ? "ON" : "OFF"}
               </button>
             </div>
 
