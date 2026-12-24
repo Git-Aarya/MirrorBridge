@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MirrorBridge</string>
+    <string name="notification_channel_name">MirrorBridge Audio &amp; Link</string>
+    <string name="notification_channel_desc">Persistent low-latency PC screen &amp; YouTube-isolated AI audio bridge.</string>
+</resources>
