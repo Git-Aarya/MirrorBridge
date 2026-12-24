@@ -1,0 +1,315 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { ChevronDown, ChevronUp, Terminal } from "lucide-react";
+import { bridgeApi } from "./bridgeApi";
+import { AudioConsole } from "./components/AudioConsole";
+import { PairingPanel } from "./components/PairingPanel";
+import { PlatformMatrixModal } from "./components/PlatformMatrixModal";
+import { ScreenPreviewPanel } from "./components/ScreenPreviewPanel";
+import { TopStatusBar } from "./components/TopStatusBar";
+import type {
+  AdbStatus,
+  AudioDevicesResponse,
+  BluetoothSinkStatus,
+  BridgeConfig,
+  DirectLiveStartRequest,
+  LogEntry,
+  MonitorInfo,
+  PairingInfo,
+  PreviewFrameResponse,
+  TelemetrySnapshot,
+} from "./types";
+
+export const App: React.FC = () => {
+  const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
+  const [pairing, setPairing] = useState<PairingInfo | null>(null);
+  const [preview, setPreview] = useState<PreviewFrameResponse | null>(null);
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [audioDevices, setAudioDevices] = useState<AudioDevicesResponse>({
+    inputs: [],
+    outputs: [],
+  });
+  const [adb, setAdb] = useState<AdbStatus | null>(null);
+  const [bluetooth, setBluetooth] = useState<BluetoothSinkStatus | null>(null);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [matrixOpen, setMatrixOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  }, []);
+
+  const refreshMonitors = useCallback(async () => {
+    try {
+      setMonitors(await bridgeApi.getMonitors());
+    } catch {
+      /* ignore on headless */
+    }
+  }, []);
+
+  const refreshAudioDevices = useCallback(async () => {
+    try {
+      setAudioDevices(await bridgeApi.getAudioDevices());
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const refreshAdb = useCallback(async () => {
+    try {
+      setAdb(await bridgeApi.getAdbInfo());
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const refreshBluetooth = useCallback(async () => {
+    try {
+      setBluetooth(await bridgeApi.getBluetoothStatus());
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const patchConfig = useCallback(
+    async (patch: Partial<BridgeConfig>) => {
+      if (!telemetry) return;
+      const next: BridgeConfig = { ...telemetry.config, ...patch };
+      const updated = await bridgeApi.updateConfig(next);
+      setTelemetry(updated);
+    },
+    [telemetry],
+  );
+
+  // Initial load
+  useEffect(() => {
+    bridgeApi.getTelemetry().then(setTelemetry);
+    bridgeApi.getPairingInfo().then(setPairing);
+    refreshMonitors();
+    refreshAudioDevices();
+    refreshAdb();
+    refreshBluetooth();
+    bridgeApi.getLogs().then(setLogs);
+  }, [refreshMonitors, refreshAudioDevices, refreshAdb, refreshBluetooth]);
+
+  // Live telemetry & VU meter polling (200 ms)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      bridgeApi.getTelemetry().then(setTelemetry).catch(() => {});
+    }, 200);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Live preview frame polling (280 ms)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      bridgeApi
+        .getLatestFrame()
+        .then((f) => {
+          if (f) setPreview(f);
+        })
+        .catch(() => {});
+    }, 280);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Rolling diagnostic logs (1.5 s)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      bridgeApi.getLogs().then(setLogs).catch(() => {});
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Global hotkey: Ctrl+Shift+P toggles Privacy Shutter instantly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        if (telemetry) {
+          patchConfig({ shutter_active: !telemetry.config.shutter_active });
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [telemetry, patchConfig]);
+
+  if (!telemetry) {
+    return (
+      <div
+        className="app-shell"
+        style={{ alignItems: "center", justifyContent: "center", color: "var(--text-secondary)" }}
+      >
+        Initializing MirrorBridge native engine...
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <TopStatusBar
+        telemetry={telemetry}
+        onToggleShutter={() =>
+          patchConfig({ shutter_active: !telemetry.config.shutter_active })
+        }
+        onToggleStreaming={async () => {
+          const next = await bridgeApi.setStreamingActive(!telemetry.streaming_active);
+          setTelemetry(next);
+        }}
+        onOpenMatrix={() => setMatrixOpen(true)}
+      />
+
+      <main className="workspace-grid">
+        <div className="left-column">
+          <ScreenPreviewPanel
+            config={telemetry.config}
+            monitors={monitors}
+            preview={preview}
+            framesSent={telemetry.frames_sent}
+            framesSkipped={telemetry.frames_skipped}
+            streamingActive={telemetry.streaming_active}
+            onPatchConfig={patchConfig}
+            onRefreshMonitors={refreshMonitors}
+          />
+
+          <AudioConsole
+            config={telemetry.config}
+            devices={audioDevices}
+            micRms={telemetry.mic_rms}
+            speakerRms={telemetry.speaker_rms}
+            jitterMs={telemetry.jitter_buffer_ms}
+            txPackets={telemetry.audio_tx_packets}
+            rxPackets={telemetry.audio_rx_packets}
+            client={telemetry.connected_client}
+            onPatchConfig={patchConfig}
+            onPttChange={(pressed) => bridgeApi.setPttPressed(pressed)}
+            onRefreshDevices={refreshAudioDevices}
+          />
+        </div>
+
+        <div className="right-column">
+          <PairingPanel
+            pairing={pairing}
+            client={telemetry.connected_client}
+            adb={adb}
+            bluetooth={bluetooth}
+            directLive={telemetry.direct_live}
+            onRotatePin={async () => {
+              const next = await bridgeApi.regeneratePin();
+              setPairing(next);
+              showToast(`New pairing PIN: ${next.pin}`);
+            }}
+            onCopy={async (text, label) => {
+              try {
+                await navigator.clipboard.writeText(text);
+                showToast(`Copied ${label}`);
+              } catch {
+                showToast(`Copy failed — select manually`);
+              }
+            }}
+            onRefreshAdb={refreshAdb}
+            onEnableUsbTunnel={async (serial) => {
+              try {
+                const msg = await bridgeApi.adbEnableUsbTunnel(serial);
+                showToast(msg);
+                refreshAdb();
+              } catch (err) {
+                showToast(String(err));
+              }
+            }}
+            onSpawnVirtualDisplay={async (serial, targetApp) => {
+              try {
+                const msg = await bridgeApi.adbSpawnVirtualDisplay(serial, targetApp);
+                showToast(msg);
+                refreshAdb();
+              } catch (err) {
+                showToast(String(err));
+              }
+            }}
+            onStopVirtualDisplay={async (serial) => {
+              try {
+                const msg = await bridgeApi.adbStopVirtualDisplay(serial);
+                showToast(msg);
+                refreshAdb();
+              } catch (err) {
+                showToast(String(err));
+              }
+            }}
+            onRefreshBluetooth={refreshBluetooth}
+            onConnectBluetooth={async (id, name) => {
+              try {
+                const msg = await bridgeApi.connectBluetoothSink(id, name);
+                showToast(msg);
+                refreshBluetooth();
+              } catch (err) {
+                showToast(String(err));
+              }
+            }}
+            onDisconnectBluetooth={async () => {
+              await bridgeApi.disconnectBluetoothSink();
+              showToast("Bluetooth audio sink disconnected");
+              refreshBluetooth();
+            }}
+            onStartDirectLive={async (req: DirectLiveStartRequest) => {
+              try {
+                const msg = await bridgeApi.startDirectLive(req);
+                showToast(msg);
+              } catch (err) {
+                showToast(String(err));
+              }
+            }}
+            onStopDirectLive={async () => {
+              await bridgeApi.stopDirectLive();
+              showToast("Direct Live session stopped");
+            }}
+          />
+        </div>
+      </main>
+
+      <footer className="log-drawer">
+        <div className="log-drawer-bar" onClick={() => setLogsOpen(!logsOpen)}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Terminal size={12} color="#22d3ee" />
+            <span>DIAGNOSTICS LOG ({logs.length})</span>
+            {logs.length > 0 && (
+              <span style={{ color: "var(--text-secondary)" }}>
+                — {logs[logs.length - 1].message}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span>Ctrl+Shift+P: Privacy Shutter</span>
+            {logsOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          </div>
+        </div>
+        {logsOpen && (
+          <div className="log-drawer-body">
+            {logs
+              .slice()
+              .reverse()
+              .map((entry, idx) => (
+                <div key={`${entry.ts_ms}-${idx}`} className="log-line">
+                  <span style={{ color: "var(--text-muted)" }}>
+                    {new Date(entry.ts_ms).toLocaleTimeString()}
+                  </span>
+                  <span className={`lvl-${entry.level}`}>
+                    [{entry.level.toUpperCase()}/{entry.category}]
+                  </span>
+                  <span>{entry.message}</span>
+                </div>
+              ))}
+          </div>
+        )}
+      </footer>
+
+      {matrixOpen && <PlatformMatrixModal onClose={() => setMatrixOpen(false)} />}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+};
+
+export default App;

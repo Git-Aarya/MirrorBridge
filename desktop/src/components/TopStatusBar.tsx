@@ -1,0 +1,111 @@
+import React from "react";
+import {
+  Activity,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  Pause,
+  Play,
+  Radio,
+} from "lucide-react";
+import type { TelemetrySnapshot } from "../types";
+
+interface Props {
+  telemetry: TelemetrySnapshot;
+  onToggleShutter: () => void;
+  onToggleStreaming: () => void;
+  onOpenMatrix: () => void;
+}
+
+export const TopStatusBar: React.FC<Props> = ({
+  telemetry,
+  onToggleShutter,
+  onToggleStreaming,
+  onOpenMatrix,
+}) => {
+  const client = telemetry.connected_client;
+  const direct = telemetry.direct_live;
+  const totalFrames = telemetry.frames_sent + telemetry.frames_skipped;
+  const skipPct =
+    totalFrames > 0 ? Math.round((telemetry.frames_skipped / totalFrames) * 100) : 0;
+
+  let statusClass = "status-pill";
+  let statusText = `WAITING • :${telemetry.port}`;
+  if (telemetry.config.shutter_active) {
+    statusClass = "status-pill danger";
+    statusText = "PRIVACY SHUTTER ACTIVE";
+  } else if (direct.active) {
+    statusClass = "status-pill live";
+    statusText = `DIRECT LIVE • ${direct.provider.toUpperCase()} (${direct.state})`;
+  } else if (client) {
+    statusClass = "status-pill live";
+    const link = client.via_usb_adb ? "USB ADB" : "LAN";
+    statusText = `PAIRED • ${client.device_name} (${link})`;
+  } else if (!telemetry.streaming_active) {
+    statusClass = "status-pill warn";
+    statusText = "BRIDGE PAUSED";
+  }
+
+  return (
+    <header className="topbar">
+      <div className="brand-group">
+        <div className="brand-mark">
+          <Radio size={16} />
+        </div>
+        <div>
+          <div className="brand-title">
+            MirrorBridge
+            <span className="os-tag">{telemetry.host_os}</span>
+          </div>
+        </div>
+        <span className={statusClass}>
+          <span className="pulse-dot" />
+          {statusText}
+        </span>
+      </div>
+
+      <div className="telemetry-strip">
+        <div className="stat-chip" title="WebSocket round-trip latency to phone">
+          <Activity size={12} color="#22d3ee" />
+          RTT <strong>{client ? `${telemetry.rtt_ms}ms` : "—"}</strong>
+        </div>
+        <div className="stat-chip" title="Live sent video frame rate">
+          FPS <strong>{telemetry.actual_fps.toFixed(1)}</strong>
+        </div>
+        <div className="stat-chip" title="Video & audio throughput">
+          NET{" "}
+          <strong>
+            {Math.round(telemetry.video_kbps + telemetry.audio_kbps)} kbps
+          </strong>
+        </div>
+        <div className="stat-chip" title="Static frames skipped by delta engine">
+          DELTA SKIP <strong>{skipPct}%</strong>
+        </div>
+      </div>
+
+      <div className="topbar-actions">
+        <button
+          className={telemetry.config.shutter_active ? "btn-danger-solid" : "btn-danger"}
+          onClick={onToggleShutter}
+          title="Instantly blank PC screen on phone (Ctrl+Shift+P)"
+        >
+          {telemetry.config.shutter_active ? <EyeOff size={14} /> : <Eye size={14} />}
+          {telemetry.config.shutter_active ? "Shutter ON" : "Privacy Shutter"}
+        </button>
+
+        <button
+          className={telemetry.streaming_active ? "btn-ok" : "btn-accent"}
+          onClick={onToggleStreaming}
+        >
+          {telemetry.streaming_active ? <Pause size={14} /> : <Play size={14} />}
+          {telemetry.streaming_active ? "Live" : "Resume"}
+        </button>
+
+        <button onClick={onOpenMatrix} title="OS Capabilities & Setup Guide">
+          <HelpCircle size={14} />
+          OS Guide
+        </button>
+      </div>
+    </header>
+  );
+};
