@@ -384,6 +384,13 @@ async fn handle_socket(socket: WebSocket, addr: SocketAddr, state: Arc<BridgeSta
                                         }
                                     }
                                 }
+                                ClientMessage::Caption {
+                                    speaker,
+                                    text,
+                                    is_final,
+                                } => {
+                                    state.push_caption(speaker, text, is_final, "phone");
+                                }
                                 ClientMessage::Hello { .. } => {}
                             }
                         }

@@ -122,6 +122,7 @@
     <footer id="bottomBar" style="display:none">
       <div class="btn-row">
         <button id="btnAudio" class="active">PC Mic Audio: ON</button>
+        <button id="btnCaptions">Captions → PC: OFF</button>
         <button id="btnFit">Fit: Contain</button>
         <button id="btnFullscreen">Fullscreen</button>
         <button id="btnDisconnect" style="color:var(--danger)">Disconnect</button>
@@ -146,6 +147,7 @@
     const topBar = document.getElementById("topBar");
     const bottomBar = document.getElementById("bottomBar");
     const btnAudio = document.getElementById("btnAudio");
+    const btnCaptions = document.getElementById("btnCaptions");
     const btnFit = document.getElementById("btnFit");
     const btnFullscreen = document.getElementById("btnFullscreen");
     const btnDisconnect = document.getElementById("btnDisconnect");
@@ -207,12 +209,55 @@
       src.buffer = buf;
       src.connect(audioCtx.destination);
       const now = audioCtx.currentTime;
-      if (nextPlayTime < now || nextPlayTime > now + 0.25) {
-        nextPlayTime = now + 0.025;
+      if (nextPlayTime < now || nextPlayTime > now + 0.30) {
+        nextPlayTime = now + 0.045;
       }
       src.start(nextPlayTime);
       nextPlayTime += buf.duration;
     }
+
+    let speechRec = null;
+    let captionsEnabled = false;
+    function stopPhoneCaptions() {
+      captionsEnabled = false;
+      btnCaptions.textContent = "Captions → PC: OFF";
+      btnCaptions.classList.remove("active");
+      if (speechRec) {
+        try { speechRec.stop(); } catch (_) {}
+        speechRec = null;
+      }
+    }
+    function startPhoneCaptions() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        statsPill.textContent = "NO BROWSER STT";
+        return;
+      }
+      captionsEnabled = true;
+      btnCaptions.textContent = "Captions → PC: ON";
+      btnCaptions.classList.add("active");
+      speechRec = new SR();
+      speechRec.continuous = true;
+      speechRec.interimResults = true;
+      speechRec.lang = navigator.language || "en-US";
+      speechRec.onresult = (ev) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        const last = ev.results[ev.results.length - 1];
+        const text = last && last[0] ? last[0].transcript.trim() : "";
+        if (text) {
+          ws.send(JSON.stringify({ type: "caption", speaker: "ai", text, is_final: Boolean(last.isFinal) }));
+        }
+      };
+      speechRec.onend = () => {
+        if (captionsEnabled && ws && ws.readyState === WebSocket.OPEN) {
+          try { speechRec.start(); } catch (_) {}
+        }
+      };
+      try { speechRec.start(); } catch (_) {}
+    }
+    btnCaptions.addEventListener("click", () => {
+      if (captionsEnabled) stopPhoneCaptions(); else startPhoneCaptions();
+    });
 
     function setChromeHidden(hidden) {
       chromeHidden = hidden;
@@ -330,6 +375,7 @@
         shutterEl.classList.remove("active");
         setChromeHidden(false);
         connectCard.style.display = "block";
+        stopPhoneCaptions();
         if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
       };
     }

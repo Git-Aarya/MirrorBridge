@@ -240,6 +240,7 @@ fn handle_gemini_server_json(state: &BridgeState, txt: &str) {
         for part in parts {
             if let Some(text) = part.get("text").and_then(|t| t.as_str()) {
                 state.direct_live.write().last_transcript = text.to_string();
+                state.append_caption_delta("ai", text, "direct");
             }
             if let Some(inline) = part.get("inlineData") {
                 let mime = inline.get("mimeType").and_then(|m| m.as_str()).unwrap_or("");
@@ -347,6 +348,7 @@ async fn run_openai_realtime(
                                 }
                                 "response.audio_transcript.delta" => {
                                     if let Some(delta) = val.get("delta").and_then(|d| d.as_str()) {
+                                        state.append_caption_delta("ai", delta, "direct");
                                         let mut dl = state.direct_live.write();
                                         dl.last_transcript.push_str(delta);
                                         if dl.last_transcript.len() > 260 {

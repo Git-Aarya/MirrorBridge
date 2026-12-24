@@ -1,6 +1,7 @@
 pub mod adb;
 pub mod audio;
 pub mod bluetooth;
+pub mod captions;
 pub mod capture;
 pub mod direct_live;
 pub mod protocol;
@@ -14,19 +15,24 @@ use adb::{
 use audio::{list_audio_devices, AudioController, AudioDevicesResponse};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use bluetooth::{BluetoothSinkManager, BluetoothSinkStatus};
+use captions::{set_overlay_visibility, CaptionController};
 use capture::{list_monitors, spawn_capture_loop, MonitorInfo};
 use direct_live::{DirectLiveController, DirectLiveStartRequest};
 use serde::{Deserialize, Serialize};
 use server::{build_pairing_info, spawn_bridge_server, start_mdns_service, PairingInfo};
-use state::{BridgeConfig, BridgeState, LogEntry, TelemetrySnapshot, DEFAULT_BRIDGE_PORT};
+use state::{
+    BridgeConfig, BridgeState, CaptionOverlaySettings, CaptionSnapshot, LogEntry,
+    TelemetrySnapshot, DEFAULT_BRIDGE_PORT,
+};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 pub struct ManagedApp {
     pub bridge: Arc<BridgeState>,
     pub audio: AudioController,
     pub bluetooth: Arc<BluetoothSinkManager>,
+    pub captions: CaptionController,
     pub direct_live: DirectLiveController,
 }
 
@@ -141,6 +147,59 @@ fn set_ptt_pressed(app: State<'_, ManagedApp>, pressed: bool) {
 }
 
 #[tauri::command]
+fn calibrate_noise_gate(app: State<'_, ManagedApp>) {
+    app.bridge.start_gate_calibration();
+}
+
+#[tauri::command]
+fn get_caption_snapshot(app: State<'_, ManagedApp>) -> CaptionSnapshot {
+    app.bridge.caption_snapshot()
+}
+
+#[tauri::command]
+async fn set_caption_overlay_visible(
+    app_handle: AppHandle,
+    app: State<'_, ManagedApp>,
+    visible: bool,
+) -> Result<CaptionOverlaySettings, String> {
+    set_overlay_visibility(&app_handle, &app.bridge, &app.captions, visible)
+}
+
+#[tauri::command]
+async fn update_caption_settings(
+    app_handle: AppHandle,
+    app: State<'_, ManagedApp>,
+    settings: CaptionOverlaySettings,
+) -> Result<CaptionOverlaySettings, String> {
+    let want_visible = settings.visible;
+    *app.bridge.caption_settings.write() = settings;
+    set_overlay_visibility(&app_handle, &app.bridge, &app.captions, want_visible)
+}
+
+#[tauri::command]
+fn set_caption_stt_api_key(app: State<'_, ManagedApp>, api_key: String) {
+    let trimmed = api_key.trim().to_string();
+    if trimmed.is_empty() {
+        *app.bridge.stt_api_key.write() = None;
+    } else {
+        *app.bridge.stt_api_key.write() = Some(trimmed);
+        app.bridge
+            .push_log("info", "captions", "RAM-only Gemini Flash STT key configured");
+    }
+    app.captions.sync();
+}
+
+#[tauri::command]
+fn push_caption_text(app: State<'_, ManagedApp>, speaker: String, text: String) {
+    app.bridge.push_caption(speaker, text, true, "manual");
+}
+
+#[tauri::command]
+fn clear_captions(app: State<'_, ManagedApp>) {
+    app.bridge.clear_captions();
+}
+
+#[tauri::command]
 fn get_logs(app: State<'_, ManagedApp>) -> Vec<LogEntry> {
     app.bridge.logs.read().iter().cloned().collect()
 }
@@ -233,17 +292,28 @@ pub fn run() {
     let bridge = BridgeState::new(DEFAULT_BRIDGE_PORT);
     let audio = AudioController::spawn(bridge.clone());
     let bluetooth = Arc::new(BluetoothSinkManager::new());
+    let captions = CaptionController::spawn(bridge.clone());
     let direct_live = DirectLiveController::new();
 
     let managed = ManagedApp {
         bridge: bridge.clone(),
         audio,
         bluetooth,
+        captions,
         direct_live,
     };
 
     tauri::Builder::default()
         .manage(managed)
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    if let Some(overlay) = window.app_handle().get_webview_window("caption-overlay") {
+                        let _ = overlay.close();
+                    }
+                }
+            }
+        })
         .setup(move |_app| {
             let b_capture = bridge.clone();
             let b_server = bridge.clone();
@@ -266,6 +336,13 @@ pub fn run() {
             update_config,
             set_streaming_active,
             set_ptt_pressed,
+            calibrate_noise_gate,
+            get_caption_snapshot,
+            set_caption_overlay_visible,
+            update_caption_settings,
+            set_caption_stt_api_key,
+            push_caption_text,
+            clear_captions,
             get_logs,
             get_adb_info,
             adb_enable_usb_tunnel,

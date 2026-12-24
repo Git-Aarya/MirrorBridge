@@ -14,8 +14,39 @@ export interface BridgeConfig {
   ptt_mode: boolean;
   ptt_pressed: boolean;
   mic_noise_gate: number;
+  auto_noise_gate: boolean;
   mic_gain: number;
   output_gain: number;
+}
+
+export interface CaptionEntry {
+  id: number;
+  ts_ms: number;
+  speaker: string;
+  text: string;
+  is_final: boolean;
+  source: string;
+}
+
+export interface CaptionOverlaySettings {
+  visible: boolean;
+  font_size: "sm" | "md" | "lg" | string;
+  opacity: number;
+  stt_mode: "local_windows" | "gemini_stt" | "relay_only" | string;
+  locked: boolean;
+  show_waveform: boolean;
+}
+
+export interface CaptionSnapshot {
+  settings: CaptionOverlaySettings;
+  entries: CaptionEntry[];
+  ai_speaking: boolean;
+  user_speaking: boolean;
+  loopback_rms: number;
+  mic_rms: number;
+  stt_active: boolean;
+  stt_status: string;
+  has_stt_api_key: boolean;
 }
 
 export interface ClientCapabilities {
@@ -71,6 +102,13 @@ export interface TelemetrySnapshot {
   audio_rx_packets: number;
   mic_rms: number;
   speaker_rms: number;
+  loopback_rms: number;
+  ambient_noise_floor: number;
+  effective_noise_gate: number;
+  gate_open: boolean;
+  calibrating_gate: boolean;
+  bt_echo_guard_active: boolean;
+  caption_overlay_visible: boolean;
   jitter_buffer_ms: number;
   frame_width: number;
   frame_height: number;

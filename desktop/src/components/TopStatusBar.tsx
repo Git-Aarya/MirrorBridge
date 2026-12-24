@@ -1,6 +1,7 @@
 import React from "react";
 import {
   Activity,
+  Captions,
   Eye,
   EyeOff,
   HelpCircle,
@@ -14,6 +15,7 @@ interface Props {
   telemetry: TelemetrySnapshot;
   onToggleShutter: () => void;
   onToggleStreaming: () => void;
+  onToggleCaptions: () => void;
   onOpenMatrix: () => void;
 }
 
@@ -21,6 +23,7 @@ export const TopStatusBar: React.FC<Props> = ({
   telemetry,
   onToggleShutter,
   onToggleStreaming,
+  onToggleCaptions,
   onOpenMatrix,
 }) => {
   const client = telemetry.connected_client;
@@ -84,6 +87,15 @@ export const TopStatusBar: React.FC<Props> = ({
       </div>
 
       <div className="topbar-actions">
+        <button
+          className={telemetry.caption_overlay_visible ? "btn-active" : ""}
+          onClick={onToggleCaptions}
+          title="Toggle optional draggable floating AI captions overlay (Ctrl+Shift+C)"
+        >
+          <Captions size={14} />
+          {telemetry.caption_overlay_visible ? "Captions ON" : "Captions"}
+        </button>
+
         <button
           className={telemetry.config.shutter_active ? "btn-danger-solid" : "btn-danger"}
           onClick={onToggleShutter}

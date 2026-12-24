@@ -141,6 +141,17 @@ Periodic or state-change update sent from phone to PC HUD:
 }
 ```
 
+### 3.8 Client -> Server: `caption` (Optional Live Captions Relay)
+Streams live interim or final speech captions from the mobile companion or web bridge to the desktop floating caption overlay:
+```json
+{
+  "type": "caption",
+  "speaker": "ai",
+  "text": "You can fix that error by checking the return type on line 42.",
+  "is_final": true
+}
+```
+
 ---
 
 ## 4. Binary Media Frames (WebSocket Binary Messages)

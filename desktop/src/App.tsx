@@ -124,7 +124,23 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
-  // Global hotkey: Ctrl+Shift+P toggles Privacy Shutter instantly
+  const toggleCaptions = useCallback(async () => {
+    if (!telemetry) return;
+    try {
+      const nextVisible = !telemetry.caption_overlay_visible;
+      await bridgeApi.setCaptionOverlayVisible(nextVisible);
+      setTelemetry(await bridgeApi.getTelemetry());
+      showToast(
+        nextVisible
+          ? "Floating AI Captions Overlay enabled — drag anywhere on screen"
+          : "Floating AI Captions Overlay hidden",
+      );
+    } catch (err) {
+      showToast(String(err));
+    }
+  }, [telemetry, showToast]);
+
+  // Global hotkeys: Ctrl+Shift+P = Privacy Shutter, Ctrl+Shift+C = Floating Captions Overlay
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
@@ -132,11 +148,14 @@ export const App: React.FC = () => {
         if (telemetry) {
           patchConfig({ shutter_active: !telemetry.config.shutter_active });
         }
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        toggleCaptions();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [telemetry, patchConfig]);
+  }, [telemetry, patchConfig, toggleCaptions]);
 
   if (!telemetry) {
     return (
@@ -160,6 +179,7 @@ export const App: React.FC = () => {
           const next = await bridgeApi.setStreamingActive(!telemetry.streaming_active);
           setTelemetry(next);
         }}
+        onToggleCaptions={toggleCaptions}
         onOpenMatrix={() => setMatrixOpen(true)}
       />
 
@@ -181,12 +201,29 @@ export const App: React.FC = () => {
             devices={audioDevices}
             micRms={telemetry.mic_rms}
             speakerRms={telemetry.speaker_rms}
+            ambientFloor={telemetry.ambient_noise_floor}
+            effectiveGate={telemetry.effective_noise_gate}
+            gateOpen={telemetry.gate_open}
+            calibratingGate={telemetry.calibrating_gate}
+            btGuardActive={telemetry.bt_echo_guard_active}
+            captionsVisible={telemetry.caption_overlay_visible}
             jitterMs={telemetry.jitter_buffer_ms}
             txPackets={telemetry.audio_tx_packets}
             rxPackets={telemetry.audio_rx_packets}
             client={telemetry.connected_client}
             onPatchConfig={patchConfig}
             onPttChange={(pressed) => bridgeApi.setPttPressed(pressed)}
+            onCalibrateGate={async () => {
+              await bridgeApi.calibrateNoiseGate();
+              showToast("Calibrating noise floor for 2 seconds — stay quiet briefly...");
+            }}
+            onToggleCaptions={toggleCaptions}
+            onTestCaption={async () => {
+              await bridgeApi.pushCaptionText(
+                "ai",
+                "Live captions active — drag this floating bubble anywhere on your PC screen.",
+              );
+            }}
             onRefreshDevices={refreshAudioDevices}
           />
         </div>
@@ -281,7 +318,9 @@ export const App: React.FC = () => {
               </span>
             )}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span>Ctrl+Shift+C: Captions</span>
+            <span>•</span>
             <span>Ctrl+Shift+P: Privacy Shutter</span>
             {logsOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
           </div>

@@ -11,8 +11,10 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 
 pub const DEFAULT_BRIDGE_PORT: u16 = 7878;
+pub const DEFAULT_NOISE_GATE: f32 = 0.12;
 const MAX_PHONE_AUDIO_RING_SAMPLES: usize = 16_000; // 1 second safety ceiling; normal jitter ~40ms
 const MAX_LOG_ENTRIES: usize = 120;
+const MAX_CAPTION_ENTRIES: usize = 24;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BridgeConfig {
@@ -31,8 +33,14 @@ pub struct BridgeConfig {
     pub ptt_mode: bool,
     pub ptt_pressed: bool,
     pub mic_noise_gate: f32,
+    #[serde(default = "default_true")]
+    pub auto_noise_gate: bool,
     pub mic_gain: f32,
     pub output_gain: f32,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for BridgeConfig {
@@ -52,7 +60,8 @@ impl Default for BridgeConfig {
             mic_muted: false,
             ptt_mode: false,
             ptt_pressed: false,
-            mic_noise_gate: 0.012,
+            mic_noise_gate: DEFAULT_NOISE_GATE,
+            auto_noise_gate: true,
             mic_gain: 1.0,
             output_gain: 1.0,
         }
@@ -111,6 +120,56 @@ pub struct LogEntry {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CaptionEntry {
+    pub id: u64,
+    pub ts_ms: u64,
+    pub speaker: String, // "ai" | "user" | "system"
+    pub text: String,
+    pub is_final: bool,
+    pub source: String, // "direct" | "phone" | "windows-stt" | "gemini-stt" | "manual"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CaptionOverlaySettings {
+    pub visible: bool,
+    pub font_size: String, // "sm" | "md" | "lg"
+    pub opacity: f32,      // 0.55..=1.0
+    pub stt_mode: String,  // "local_windows" | "gemini_stt" | "relay_only"
+    pub locked: bool,
+    pub show_waveform: bool,
+}
+
+impl Default for CaptionOverlaySettings {
+    fn default() -> Self {
+        Self {
+            visible: false,
+            font_size: "md".to_string(),
+            opacity: 0.9,
+            stt_mode: if cfg!(target_os = "windows") {
+                "local_windows".to_string()
+            } else {
+                "relay_only".to_string()
+            },
+            locked: false,
+            show_waveform: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CaptionSnapshot {
+    pub settings: CaptionOverlaySettings,
+    pub entries: Vec<CaptionEntry>,
+    pub ai_speaking: bool,
+    pub user_speaking: bool,
+    pub loopback_rms: f32,
+    pub mic_rms: f32,
+    pub stt_active: bool,
+    pub stt_status: String,
+    pub has_stt_api_key: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DirectLiveStatus {
     pub active: bool,
@@ -139,6 +198,13 @@ pub struct TelemetrySnapshot {
     pub audio_rx_packets: u64,
     pub mic_rms: f32,
     pub speaker_rms: f32,
+    pub loopback_rms: f32,
+    pub ambient_noise_floor: f32,
+    pub effective_noise_gate: f32,
+    pub gate_open: bool,
+    pub calibrating_gate: bool,
+    pub bt_echo_guard_active: bool,
+    pub caption_overlay_visible: bool,
     pub jitter_buffer_ms: f32,
     pub frame_width: u32,
     pub frame_height: u32,
@@ -159,6 +225,14 @@ pub struct BridgeState {
     pub connected_client: RwLock<Option<ConnectedClientInfo>>,
     pub direct_live: RwLock<DirectLiveStatus>,
 
+    // Floating caption overlay state & optional RAM-only STT key
+    pub caption_settings: RwLock<CaptionOverlaySettings>,
+    pub captions: RwLock<VecDeque<CaptionEntry>>,
+    pub caption_seq: AtomicU64,
+    pub stt_active: AtomicBool,
+    pub stt_status: RwLock<String>,
+    pub stt_api_key: RwLock<Option<String>>,
+
     // Broadcast channels for media & control
     pub video_tx: broadcast::Sender<Arc<Vec<u8>>>,
     pub pc_mic_tx: broadcast::Sender<Arc<Vec<u8>>>,
@@ -167,6 +241,13 @@ pub struct BridgeState {
 
     // Incoming Phone AI / Direct Live voice ring buffer (16 kHz mono i16) -> PC headset
     pub phone_audio_ring: Mutex<VecDeque<i16>>,
+
+    // Adaptive noise gate & Bluetooth audio guard state
+    pub ambient_noise_floor_bits: AtomicU64,
+    pub effective_noise_gate_bits: AtomicU64,
+    pub gate_open: AtomicBool,
+    pub calibration_until_ms: AtomicU64,
+    pub bt_echo_guard_active: AtomicBool,
 
     // Atomic / lightweight telemetry metrics
     pub rtt_ms: AtomicU64,
@@ -181,6 +262,7 @@ pub struct BridgeState {
     pub audio_kbps_x10: AtomicU64,
     pub mic_rms_bits: AtomicU64,
     pub speaker_rms_bits: AtomicU64,
+    pub loopback_rms_bits: AtomicU64,
 
     pub logs: RwLock<VecDeque<LogEntry>>,
 }
@@ -225,11 +307,22 @@ impl BridgeState {
                 last_transcript: String::new(),
                 frames_sent: 0,
             }),
+            caption_settings: RwLock::new(CaptionOverlaySettings::default()),
+            captions: RwLock::new(VecDeque::with_capacity(MAX_CAPTION_ENTRIES)),
+            caption_seq: AtomicU64::new(1),
+            stt_active: AtomicBool::new(false),
+            stt_status: RwLock::new("Overlay hidden".to_string()),
+            stt_api_key: RwLock::new(None),
             video_tx,
             pc_mic_tx,
             direct_mic_tx,
             control_tx,
             phone_audio_ring: Mutex::new(VecDeque::with_capacity(4096)),
+            ambient_noise_floor_bits: AtomicU64::new(0.015f32.to_bits() as u64),
+            effective_noise_gate_bits: AtomicU64::new(DEFAULT_NOISE_GATE.to_bits() as u64),
+            gate_open: AtomicBool::new(false),
+            calibration_until_ms: AtomicU64::new(0),
+            bt_echo_guard_active: AtomicBool::new(false),
             rtt_ms: AtomicU64::new(0),
             frames_sent: AtomicU64::new(0),
             frames_skipped: AtomicU64::new(0),
@@ -242,6 +335,7 @@ impl BridgeState {
             audio_kbps_x10: AtomicU64::new(0),
             mic_rms_bits: AtomicU64::new(0),
             speaker_rms_bits: AtomicU64::new(0),
+            loopback_rms_bits: AtomicU64::new(0),
             logs: RwLock::new(VecDeque::with_capacity(MAX_LOG_ENTRIES)),
         });
 
@@ -249,7 +343,7 @@ impl BridgeState {
             "info",
             "system",
             format!(
-                "MirrorBridge initialized on {} ({}:{})",
+                "MirrorBridge initialized on {} ({}:{}) — adaptive noise gate default 120",
                 state.host_os,
                 state.lan_ip.read(),
                 port
@@ -269,6 +363,114 @@ impl BridgeState {
             category: category.to_string(),
             message: message.into(),
         });
+    }
+
+    pub fn push_caption(
+        &self,
+        speaker: impl Into<String>,
+        text: impl Into<String>,
+        is_final: bool,
+        source: impl Into<String>,
+    ) {
+        let text = text.into();
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let speaker = speaker.into();
+        let source = source.into();
+        let mut captions = self.captions.write();
+
+        // Update trailing non-final entry from same speaker & source in place for smooth streaming
+        if let Some(last) = captions.back_mut() {
+            if !last.is_final && last.speaker == speaker && last.source == source {
+                last.text = trimmed.to_string();
+                last.is_final = is_final;
+                last.ts_ms = now_ms();
+                return;
+            }
+        }
+
+        if captions.len() >= MAX_CAPTION_ENTRIES {
+            captions.pop_front();
+        }
+        let id = self.caption_seq.fetch_add(1, Ordering::Relaxed);
+        captions.push_back(CaptionEntry {
+            id,
+            ts_ms: now_ms(),
+            speaker,
+            text: trimmed.to_string(),
+            is_final,
+            source,
+        });
+    }
+
+    /// Appends a streaming text delta (e.g. OpenAI Realtime / Gemini Live chunks) smoothly.
+    pub fn append_caption_delta(&self, speaker: &str, delta: &str, source: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        let mut captions = self.captions.write();
+        let now = now_ms();
+        if let Some(last) = captions.back_mut() {
+            if last.speaker == speaker
+                && last.source == source
+                && now.saturating_sub(last.ts_ms) < 2800
+                && last.text.len() < 220
+            {
+                last.text.push_str(delta);
+                last.ts_ms = now;
+                return;
+            }
+        }
+        if captions.len() >= MAX_CAPTION_ENTRIES {
+            captions.pop_front();
+        }
+        let id = self.caption_seq.fetch_add(1, Ordering::Relaxed);
+        captions.push_back(CaptionEntry {
+            id,
+            ts_ms: now,
+            speaker: speaker.to_string(),
+            text: delta.trim_start().to_string(),
+            is_final: false,
+            source: source.to_string(),
+        });
+    }
+
+    pub fn clear_captions(&self) {
+        self.captions.write().clear();
+    }
+
+    pub fn caption_snapshot(&self) -> CaptionSnapshot {
+        let spk = self.get_speaker_rms();
+        let loop_rms = self.get_loopback_rms();
+        let mic = self.get_mic_rms();
+        CaptionSnapshot {
+            settings: self.caption_settings.read().clone(),
+            entries: self.captions.read().iter().cloned().collect(),
+            ai_speaking: spk > 0.015 || loop_rms > 0.014,
+            user_speaking: self.gate_open.load(Ordering::Relaxed) && mic > 0.015,
+            loopback_rms: loop_rms.max(spk),
+            mic_rms: mic,
+            stt_active: self.stt_active.load(Ordering::Relaxed),
+            stt_status: self.stt_status.read().clone(),
+            has_stt_api_key: self
+                .stt_api_key
+                .read()
+                .as_ref()
+                .map(|k| !k.trim().is_empty())
+                .unwrap_or(false),
+        }
+    }
+
+    pub fn start_gate_calibration(&self) {
+        let until = now_ms() + 2000;
+        self.calibration_until_ms.store(until, Ordering::Relaxed);
+        self.push_log(
+            "info",
+            "audio",
+            "Calibrating ambient noise floor for 2 seconds — stay quiet briefly...",
+        );
     }
 
     pub fn regenerate_pin(&self) -> String {
@@ -296,6 +498,33 @@ impl BridgeState {
         f32::from_bits(self.speaker_rms_bits.load(Ordering::Relaxed) as u32)
     }
 
+    pub fn set_loopback_rms(&self, rms: f32) {
+        self.loopback_rms_bits
+            .store(rms.to_bits() as u64, Ordering::Relaxed);
+    }
+
+    pub fn get_loopback_rms(&self) -> f32 {
+        f32::from_bits(self.loopback_rms_bits.load(Ordering::Relaxed) as u32)
+    }
+
+    pub fn set_ambient_floor(&self, rms: f32) {
+        self.ambient_noise_floor_bits
+            .store(rms.to_bits() as u64, Ordering::Relaxed);
+    }
+
+    pub fn get_ambient_floor(&self) -> f32 {
+        f32::from_bits(self.ambient_noise_floor_bits.load(Ordering::Relaxed) as u32)
+    }
+
+    pub fn set_effective_gate(&self, gate: f32) {
+        self.effective_noise_gate_bits
+            .store(gate.to_bits() as u64, Ordering::Relaxed);
+    }
+
+    pub fn get_effective_gate(&self) -> f32 {
+        f32::from_bits(self.effective_noise_gate_bits.load(Ordering::Relaxed) as u32)
+    }
+
     pub fn push_incoming_voice_pcm16(&self, pcm_bytes: &[u8]) {
         if !self.config.read().phone_to_pc_enabled {
             return;
@@ -305,8 +534,8 @@ impl BridgeState {
             return;
         }
         let mut ring = self.phone_audio_ring.lock();
-        // Bound latency: if backlog exceeds ~200ms (3200 samples), trim oldest so AI voice stays snappy
-        if ring.len() + sample_count > 3200 {
+        // Bound latency: if backlog exceeds ~220ms (3520 samples), trim oldest so AI voice stays snappy
+        if ring.len() + sample_count > 3520 {
             let overflow = (ring.len() + sample_count).saturating_sub(2400);
             for _ in 0..overflow.min(ring.len()) {
                 ring.pop_front();
@@ -352,6 +581,7 @@ impl BridgeState {
             .unwrap_or((0, 0));
         let jitter_samples = self.phone_audio_ring.lock().len() as f32;
         let jitter_buffer_ms = (jitter_samples / TARGET_AUDIO_SAMPLE_RATE as f32) * 1000.0;
+        let cal_until = self.calibration_until_ms.load(Ordering::Relaxed);
 
         TelemetrySnapshot {
             streaming_active: self.streaming_active.load(Ordering::Relaxed),
@@ -370,6 +600,13 @@ impl BridgeState {
             audio_rx_packets: self.audio_rx_packets.load(Ordering::Relaxed),
             mic_rms: self.get_mic_rms(),
             speaker_rms: self.get_speaker_rms(),
+            loopback_rms: self.get_loopback_rms(),
+            ambient_noise_floor: self.get_ambient_floor(),
+            effective_noise_gate: self.get_effective_gate(),
+            gate_open: self.gate_open.load(Ordering::Relaxed),
+            calibrating_gate: cal_until > now_ms(),
+            bt_echo_guard_active: self.bt_echo_guard_active.load(Ordering::Relaxed),
+            caption_overlay_visible: self.caption_settings.read().visible,
             jitter_buffer_ms,
             frame_width,
             frame_height,

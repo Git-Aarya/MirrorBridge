@@ -4,6 +4,8 @@ import type {
   AudioDevicesResponse,
   BluetoothSinkStatus,
   BridgeConfig,
+  CaptionOverlaySettings,
+  CaptionSnapshot,
   DirectLiveStartRequest,
   LogEntry,
   MonitorInfo,
@@ -38,12 +40,21 @@ let previewConfig: BridgeConfig = {
   mic_muted: false,
   ptt_mode: false,
   ptt_pressed: false,
-  mic_noise_gate: 0.012,
+  mic_noise_gate: 0.12,
+  auto_noise_gate: true,
   mic_gain: 1.0,
   output_gain: 1.0,
 };
 let previewStreaming = true;
 let previewPin = "482910";
+let previewCaptions: CaptionOverlaySettings = {
+  visible: false,
+  font_size: "md",
+  opacity: 0.9,
+  stt_mode: "local_windows",
+  locked: false,
+  show_waveform: true,
+};
 
 function mockTelemetry(): TelemetrySnapshot {
   return {
@@ -63,6 +74,13 @@ function mockTelemetry(): TelemetrySnapshot {
     audio_rx_packets: 8910,
     mic_rms: previewConfig.mic_muted ? 0 : 0.08 + Math.random() * 0.14,
     speaker_rms: previewConfig.phone_to_pc_enabled ? 0.05 + Math.random() * 0.16 : 0,
+    loopback_rms: 0.04,
+    ambient_noise_floor: 0.018,
+    effective_noise_gate: previewConfig.mic_noise_gate,
+    gate_open: false,
+    calibrating_gate: false,
+    bt_echo_guard_active: false,
+    caption_overlay_visible: previewCaptions.visible,
     jitter_buffer_ms: 28.4,
     frame_width: 1280,
     frame_height: 720,
@@ -155,6 +173,70 @@ export const bridgeApi = {
       return;
     }
     return invoke("set_ptt_pressed", { pressed });
+  },
+
+  async calibrateNoiseGate(): Promise<void> {
+    if (!isTauriRuntime()) return;
+    return invoke("calibrate_noise_gate");
+  },
+
+  async getCaptionSnapshot(): Promise<CaptionSnapshot> {
+    if (!isTauriRuntime()) {
+      return {
+        settings: { ...previewCaptions },
+        entries: [
+          {
+            id: 1,
+            ts_ms: Date.now(),
+            speaker: "ai",
+            text: "MirrorBridge live captions preview — drag this overlay anywhere on your screen.",
+            is_final: true,
+            source: "manual",
+          },
+        ],
+        ai_speaking: true,
+        user_speaking: false,
+        loopback_rms: 0.12,
+        mic_rms: 0.02,
+        stt_active: true,
+        stt_status: "Preview mode",
+        has_stt_api_key: false,
+      };
+    }
+    return invoke<CaptionSnapshot>("get_caption_snapshot");
+  },
+
+  async setCaptionOverlayVisible(visible: boolean): Promise<CaptionOverlaySettings> {
+    if (!isTauriRuntime()) {
+      previewCaptions = { ...previewCaptions, visible };
+      return previewCaptions;
+    }
+    return invoke<CaptionOverlaySettings>("set_caption_overlay_visible", { visible });
+  },
+
+  async updateCaptionSettings(
+    settings: CaptionOverlaySettings,
+  ): Promise<CaptionOverlaySettings> {
+    if (!isTauriRuntime()) {
+      previewCaptions = { ...settings };
+      return previewCaptions;
+    }
+    return invoke<CaptionOverlaySettings>("update_caption_settings", { settings });
+  },
+
+  async setCaptionSttApiKey(apiKey: string): Promise<void> {
+    if (!isTauriRuntime()) return;
+    return invoke("set_caption_stt_api_key", { apiKey });
+  },
+
+  async pushCaptionText(speaker: string, text: string): Promise<void> {
+    if (!isTauriRuntime()) return;
+    return invoke("push_caption_text", { speaker, text });
+  },
+
+  async clearCaptions(): Promise<void> {
+    if (!isTauriRuntime()) return;
+    return invoke("clear_captions");
   },
 
   async getLogs(): Promise<LogEntry[]> {

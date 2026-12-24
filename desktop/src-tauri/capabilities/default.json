@@ -1,9 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for the main MirrorBridge Studio HUD window",
-  "windows": ["main"],
+  "description": "Default capability for the main MirrorBridge Studio HUD and optional floating caption overlay",
+  "windows": ["main", "caption-overlay"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-close"
   ]
 }

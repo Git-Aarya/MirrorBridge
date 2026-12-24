@@ -120,6 +120,21 @@ pub enum ClientMessage {
         #[serde(default)]
         target_app: String,
     },
+    Caption {
+        #[serde(default = "default_caption_speaker")]
+        speaker: String,
+        text: String,
+        #[serde(default = "default_true")]
+        is_final: bool,
+    },
+}
+
+fn default_caption_speaker() -> String {
+    "ai".to_string()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_device_name() -> String {
