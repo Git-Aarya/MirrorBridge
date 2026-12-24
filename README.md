@@ -163,6 +163,15 @@ chmod +x scripts/build-desktop-macos.sh
 ./scripts/build-desktop-macos.sh release
 ```
 
+**First launch on macOS**
+
+1. macOS asks for **Screen & System Audio Recording**. Turn MirrorBridge on in System Settings → Privacy & Security, then restart MirrorBridge. Without it, macOS hides every other app's windows from the mirror.
+2. Allow the **microphone** so your voice reaches the phone, and **local network** if asked so the phone can find the Mac.
+
+Local builds are ad-hoc signed, so macOS treats every rebuild as a new app. If MirrorBridge is already switched on but still asks, remove it from the list with the minus button and add it again. To keep permissions between builds, set `APPLE_SIGNING_IDENTITY` to a signing certificate before running the script.
+
+**Phone audio on macOS:** a Mac cannot act as a Bluetooth speaker for a phone. Use AirPlay Receiver (iPhone) or the MirrorBridge companion app over Wi-Fi. Bluetooth headsets connected *to the Mac* work normally.
+
 ---
 
 ### 2. Connect Your Phone (2 Options)

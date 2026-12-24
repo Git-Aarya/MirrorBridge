@@ -13,7 +13,9 @@ Native **SwiftUI (iOS 16+)** companion app and **ReplayKit Broadcast Upload Exte
 
 ## 3-Command macOS Build Instructions
 
-Prerequisites: **macOS 13+**, **Xcode 15+**, and an Apple Developer account (free personal team works for local device testing; make sure the App Group `group.com.mirrorbridge.ios` matches your signing team if you customize the bundle ID).
+**New to Xcode?** Follow [Install MirrorBridge on your iPhone](INSTALL_ON_IPHONE.md) instead.
+
+Prerequisites: **macOS 13+**, **Xcode 15+**, and an Apple Developer account (free personal team works for local device testing; set your own `MB_BUNDLE_ID` in `Config/Local.xcconfig`; the extension ID and App Group follow from it).
 
 ```bash
 cd mobile/ios
@@ -23,7 +25,7 @@ open MirrorBridge.xcodeproj
 
 Then inside Xcode:
 1. Select the **`MirrorBridge`** scheme and your connected iPhone/iPad (note: ReplayKit & Camera QR scanning require a physical device).
-2. Under **Signing & Capabilities** for both **`MirrorBridge`** and **`MirrorBridgeBroadcast`**, select your Apple **Team** (and if using a free Personal Team, ensure both targets share the same unique App Group identifier).
+2. Under **Signing & Capabilities** for both **`MirrorBridge`** and **`MirrorBridgeBroadcast`**, select your Apple **Team**.
 3. Press **Run (`⌘R`)**.
 
 ### Running Protocol & PCM Unit Tests (macOS or Linux)
@@ -83,7 +85,7 @@ mobile/ios/
 Because iOS restricts certain CallKit/VoIP audio sessions from being captured by ReplayKit, combining MirrorBridge's screen viewer with a **Bluetooth Audio Bridge** often provides the lowest-latency, glitch-free AI voice routing:
 
 - **Windows PC**: Pair your iPhone via Windows Bluetooth and open Microsoft Store's **Bluetooth Audio Receiver** (A2DP sink). Your iPhone's Gemini/ChatGPT voice plays straight into your Windows headset/speakers while MirrorBridge handles screen streaming and PC mic -> iPhone playback.
-- **macOS**: Use Continuity / AirPlay receiver or Bluetooth audio bridging, or start MirrorBridge's built-in **ReplayKit Audio Broadcast** (`MirrorBridgeBroadcast`) to stream `.audioApp` PCM16 (`0x03`) directly over Wi-Fi to MirrorBridge Desktop.
+- **macOS**: macOS cannot receive phone audio over Bluetooth. Use AirPlay Receiver, or start MirrorBridge's built-in **ReplayKit Audio Broadcast** (`MirrorBridgeBroadcast`) to stream `.audioApp` PCM16 (`0x03`) directly over Wi-Fi to MirrorBridge Desktop.
 
 ### Honest Comparison of iOS Sandbox Constraints
 

@@ -20,6 +20,7 @@ MirrorBridge/
 │           ├── protocol.rs         # Binary 9-byte LE frames + JSON control framing
 │           ├── state.rs            # Shared runtime state, telemetry, captions, pointer highlights, audio ring buffer
 │           ├── capture.rs          # xcap screen capture + 48x27 luma delta frame-skipping + optional dynamic AI grid stamp
+│           ├── macos.rs            # macOS permissions, ScreenCaptureKit capture, audio device watcher
 │           ├── audio.rs            # cpal WASAPI/CoreAudio engine + adaptive noise gate & 280ms hysteresis
 │           ├── server.rs           # axum HTTP/WS server, 6-digit PIN auth, QR SVG, mDNS
 │           ├── adb.rs              # ADB device scan, wired USB reverse tunnel, experimental virtual display helper
@@ -93,6 +94,8 @@ xcodegen generate     # Generates MirrorBridge.xcodeproj (App + ReplayKit Broadc
    - **Unrooted Android** cannot inject into another app's `Camera2` or `AudioRecord`, and Gemini Live currently disables Android's "Share a single app" picker (`createConfigForDefaultDisplay()`). Background phone multitasking on unrooted devices is currently deferred — lean on visible Screen Share, wired USB (`adb reverse`), `LiveCaptionAccessibilityService` (zero-STT text relay), `AudioPlaybackCapture`, and Windows Bluetooth A2DP Sink (with in-app per-session volume/mute).
    - **Rooted Android** virtual camera/audio injection belongs strictly in `mobile/android-lsposed` (never bundle Xposed API into the APK — keep it `compileOnly`, and recommend wired USB for low-latency stability).
    - **Stock iOS** blocks cross-app camera/mic injection and per-app audio splitting; keep iOS honest and lean on Screen Share, ReplayKit broadcast audio, PC Bluetooth sink, and Direct Live mode.
+6. **macOS capture must be permission-gated and use ScreenCaptureKit** (`macos.rs`): without Screen Recording permission, `CGWindowListCreateImage` (used by `xcap`) silently returns only the wallpaper and MirrorBridge's own windows. Check `screen_permission` before capturing; `xcap` capture is only the fallback below macOS 14. `Info.plist` and `Entitlements.plist` carry the microphone declarations.
+7. **iPhone Safari has no element Fullscreen API**: `mobile_web.html` mirrors frames through canvas → `<video>` → `webkitEnterFullscreen()`, then falls back to Clean View.
 
 ---
 
