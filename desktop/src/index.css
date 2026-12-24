@@ -50,13 +50,15 @@ body,
 
 /* Top Status Strip */
 .topbar {
+  height: 50px;
   min-height: 50px;
   padding: 6px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
   background: rgba(13, 18, 27, 0.92);
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
@@ -66,9 +68,16 @@ body,
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.brand-group > div:not(.brand-mark) {
+  flex-shrink: 0;
 }
 
 .brand-mark {
+  flex-shrink: 0;
   width: 28px;
   height: 28px;
   border-radius: 8px;
@@ -104,6 +113,7 @@ body,
   align-items: center;
   gap: 5px;
   flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .stat-chip {
@@ -119,11 +129,16 @@ body,
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
+/* Fixed-width values so changing digits (0 kbps -> 1053 kbps) never resize or wrap the topbar */
 .stat-chip strong {
   color: var(--text-primary);
   font-weight: 600;
+  display: inline-block;
+  text-align: right;
+  min-width: var(--stat-w, 4ch);
 }
 
 .status-pill {
@@ -137,6 +152,21 @@ body,
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-secondary);
+  min-width: 0;
+  max-width: 340px;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+.status-pill .pulse-dot {
+  flex-shrink: 0;
+}
+
+.status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .status-pill.live {
@@ -170,6 +200,42 @@ body,
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+.topbar-actions .btn-sm {
+  white-space: nowrap;
+}
+
+/* Responsive topbar: progressively hide secondary info instead of wrapping to 2 rows */
+@media (max-width: 1320px) {
+  .stat-chip.stat-optional {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .brand-title .os-tag {
+    display: none;
+  }
+  .status-pill {
+    max-width: 230px;
+  }
+}
+
+@media (max-width: 1060px) {
+  .telemetry-strip {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .topbar-actions .btn-label {
+    display: none;
+  }
+  .status-pill {
+    max-width: 160px;
+  }
 }
 
 /* Main Workspace Grid */
