@@ -148,15 +148,16 @@ export const App: React.FC = () => {
       const nextEnabled = !telemetry.pointer_mode_enabled;
       await bridgeApi.setPointerEnabled(nextEnabled);
       setTelemetry(await bridgeApi.getTelemetry());
+      refreshBluetooth();
       showToast(
         nextEnabled
-          ? `Pointer Mode enabled (${telemetry.pointer_grid_label} dynamic grid)`
-          : "Pointer Mode disabled",
+          ? `Pointer Mode enabled (${telemetry.pointer_grid_label})`
+          : "Pointer Mode disabled — audio restored",
       );
     } catch (err) {
       showToast(String(err));
     }
-  }, [telemetry, showToast]);
+  }, [telemetry, showToast, refreshBluetooth]);
 
   // Global hotkeys: Ctrl+Shift+P = Privacy Shutter, Ctrl+Shift+C = Captions, Ctrl+Shift+G = Pointer Mode
   useEffect(() => {
@@ -401,7 +402,12 @@ export const App: React.FC = () => {
       {matrixOpen && <PlatformMatrixModal onClose={() => setMatrixOpen(false)} />}
       {pointerOpen && (
         <PointerModeModal
+          outputDevices={audioDevices.outputs}
           onClose={() => setPointerOpen(false)}
+          onStateChanged={() => {
+            bridgeApi.getTelemetry().then(setTelemetry).catch(() => {});
+            refreshBluetooth();
+          }}
           onCopy={async (text, label) => {
             try {
               await navigator.clipboard.writeText(text);

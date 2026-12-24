@@ -208,6 +208,135 @@ pub fn list_audio_devices() -> AudioDevicesResponse {
     AudioDevicesResponse { inputs, outputs }
 }
 
+/// Plays synthesized 16 kHz mono PCM16 audio out of a specific named PC output speaker
+/// (for example, Laptop Built-in Speakers sitting next to an unrooted phone's microphone while
+/// the user wears headphones). Resamples linearly to the chosen device's native sample rate & channels.
+pub fn play_pcm16_16k_on_output_device(
+    device_name: &str,
+    samples_16k: &[i16],
+    active_flag: &std::sync::atomic::AtomicBool,
+) -> Result<(), String> {
+    if samples_16k.is_empty() {
+        return Err("No audio samples to play".to_string());
+    }
+    let host = cpal::default_host();
+    let device = if device_name == "__default__" || device_name.trim().is_empty() {
+        host.default_output_device()
+            .ok_or_else(|| "No default PC output speaker available".to_string())?
+    } else {
+        host.output_devices()
+            .map_err(|e| format!("Failed listing audio outputs: {}", e))?
+            .find(|d| d.name().ok().as_deref() == Some(device_name))
+            .ok_or_else(|| format!("Selected speaker '{}' not found", device_name))?
+    };
+
+    let supported = device
+        .default_output_config()
+        .map_err(|e| format!("Output config unavailable: {}", e))?;
+    let dst_rate = supported.sample_rate().0.max(8000);
+    let channels = supported.channels().max(1) as usize;
+    let sample_format = supported.sample_format();
+    let cfg: StreamConfig = supported.into();
+
+    // Linearly resample 16 kHz mono i16 -> dst_rate mono f32
+    let ratio = dst_rate as f64 / TARGET_AUDIO_SAMPLE_RATE as f64;
+    let total_frames = ((samples_16k.len() as f64) * ratio).ceil() as usize;
+    let mut mono_out = Vec::with_capacity(total_frames + (dst_rate as usize / 8));
+    for i in 0..total_frames {
+        let src_pos = i as f64 / ratio;
+        let idx = (src_pos.floor() as usize).min(samples_16k.len() - 1);
+        let next = (idx + 1).min(samples_16k.len() - 1);
+        let frac = (src_pos - idx as f64) as f32;
+        let s0 = samples_16k[idx] as f32 / 32768.0;
+        let s1 = samples_16k[next] as f32 / 32768.0;
+        mono_out.push((s0 + (s1 - s0) * frac).clamp(-0.98, 0.98));
+    }
+    // 120 ms silent tail so hardware buffer flushes cleanly before stream closes
+    mono_out.resize(mono_out.len() + (dst_rate as usize / 8), 0.0);
+
+    let buf = Arc::new(mono_out);
+    let cursor = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let buf_cb = buf.clone();
+    let cur_cb = cursor.clone();
+
+    let err_fn = |err| {
+        eprintln!("Pointer speaker playback error: {}", err);
+    };
+
+    let stream = match sample_format {
+        SampleFormat::F32 => device
+            .build_output_stream(
+                &cfg,
+                move |data: &mut [f32], _| {
+                    let mut pos = cur_cb.load(Ordering::Relaxed);
+                    for frame in data.chunks_mut(channels) {
+                        let s = if pos < buf_cb.len() {
+                            let v = buf_cb[pos];
+                            pos += 1;
+                            v
+                        } else {
+                            0.0
+                        };
+                        for ch in frame.iter_mut() {
+                            *ch = s;
+                        }
+                    }
+                    cur_cb.store(pos, Ordering::Relaxed);
+                },
+                err_fn,
+                None,
+            )
+            .map_err(|e| format!("Failed opening speaker F32 stream: {}", e))?,
+        SampleFormat::I16 => device
+            .build_output_stream(
+                &cfg,
+                move |data: &mut [i16], _| {
+                    let mut pos = cur_cb.load(Ordering::Relaxed);
+                    for frame in data.chunks_mut(channels) {
+                        let s = if pos < buf_cb.len() {
+                            let v = (buf_cb[pos] * 32767.0) as i16;
+                            pos += 1;
+                            v
+                        } else {
+                            0
+                        };
+                        for ch in frame.iter_mut() {
+                            *ch = s;
+                        }
+                    }
+                    cur_cb.store(pos, Ordering::Relaxed);
+                },
+                err_fn,
+                None,
+            )
+            .map_err(|e| format!("Failed opening speaker I16 stream: {}", e))?,
+        other => {
+            return Err(format!(
+                "Unsupported speaker sample format: {:?}",
+                other
+            ))
+        }
+    };
+
+    stream
+        .play()
+        .map_err(|e| format!("Failed starting speaker playback: {}", e))?;
+
+    let max_wait = std::time::Duration::from_secs_f64(
+        (buf.len() as f64 / dst_rate as f64) + 1.5,
+    );
+    let started = std::time::Instant::now();
+    while cursor.load(Ordering::Relaxed) < buf.len()
+        && active_flag.load(Ordering::Relaxed)
+        && started.elapsed() < max_wait
+    {
+        thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    drop(stream);
+    Ok(())
+}
+
 /// Downmixes interleaved multi-channel f32 samples and resamples linearly to 16 kHz mono f32.
 pub fn downsample_to_16k_mono(
     interleaved: &[f32],

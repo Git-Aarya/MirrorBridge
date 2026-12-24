@@ -95,15 +95,16 @@ pub fn encode_frame_jpeg(
     max_width: u32,
     quality: u8,
 ) -> Result<(Vec<u8>, u32, u32), String> {
-    encode_frame_jpeg_with_grid(rgba, max_width, quality, None)
+    let (jpeg, w, h, _) = encode_frame_jpeg_with_grid(rgba, max_width, quality, None)?;
+    Ok((jpeg, w, h))
 }
 
 pub fn encode_frame_jpeg_with_grid(
     rgba: RgbaImage,
     max_width: u32,
     quality: u8,
-    grid: Option<(u8, u8, bool)>,
-) -> Result<(Vec<u8>, u32, u32), String> {
+    grid: Option<(&str, u8, u8, bool)>,
+) -> Result<(Vec<u8>, u32, u32, (f32, f32, f32, f32)), String> {
     let orig_w = rgba.width();
     let orig_h = rgba.height();
     let target_max = max_width.clamp(320, 2560);
@@ -118,10 +119,10 @@ pub fn encode_frame_jpeg_with_grid(
     };
 
     let rgb = resized.to_rgb8();
-    let rgb = if let Some((cols, rows, show_banner)) = grid {
-        crate::pointer::stamp_reference_grid(&rgb, cols, rows, show_banner)
+    let (rgb, content_rect) = if let Some((coord_mode, cols, rows, show_banner)) = grid {
+        crate::pointer::stamp_reference_grid(&rgb, coord_mode, cols, rows, show_banner)
     } else {
-        rgb
+        (rgb, (0.0, 0.0, 1.0, 1.0))
     };
     let out_w = rgb.width();
     let out_h = rgb.height();
@@ -132,7 +133,7 @@ pub fn encode_frame_jpeg_with_grid(
         .encode(rgb.as_raw(), out_w, out_h, image::ExtendedColorType::Rgb8)
         .map_err(|e| format!("JPEG encode failed: {}", e))?;
 
-    Ok((jpeg, out_w, out_h))
+    Ok((jpeg, out_w, out_h, content_rect))
 }
 
 fn capture_selected_monitor(monitor_id: Option<u32>) -> Result<RgbaImage, String> {
@@ -217,7 +218,7 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
             let pointer_grid_opt = {
                 let p = state.pointer_settings.read();
                 if p.enabled && p.send_grid_to_ai {
-                    Some((p.grid_density.clone(), p.show_ai_banner))
+                    Some((p.coord_mode.clone(), p.grid_density.clone(), p.show_ai_banner))
                 } else {
                     None
                 }
@@ -240,17 +241,28 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                         }
                     }
                 }
-                let dyn_grid = pointer_grid_opt.map(|(_density, show_banner)| {
-                    (live_cols, live_rows, show_banner)
-                });
-                let (jpeg, w, h) =
-                    encode_frame_jpeg_with_grid(img, max_width, jpeg_quality, dyn_grid)?;
-                Ok((Some((jpeg, w, h)), curr_grid, (live_cols, live_rows)))
+                let (jpeg, w, h, content_rect) = if let Some((ref coord_mode, _, show_banner)) =
+                    pointer_grid_opt
+                {
+                    encode_frame_jpeg_with_grid(
+                        img,
+                        max_width,
+                        jpeg_quality,
+                        Some((coord_mode.as_str(), live_cols, live_rows, show_banner)),
+                    )?
+                } else {
+                    encode_frame_jpeg_with_grid(img, max_width, jpeg_quality, None)?
+                };
+                Ok((
+                    Some((jpeg, w, h, content_rect)),
+                    curr_grid,
+                    (live_cols, live_rows),
+                ))
             })
             .await;
 
             match result {
-                Ok(Ok((Some((jpeg, w, h)), grid, (live_cols, live_rows)))) => {
+                Ok(Ok((Some((jpeg, w, h, content_rect)), grid, (live_cols, live_rows)))) => {
                     {
                         let mut ps = state.pointer_settings.write();
                         if ps.grid_cols != live_cols || ps.grid_rows != live_rows {
@@ -258,6 +270,7 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                             ps.grid_rows = live_rows;
                         }
                     }
+                    *state.last_frame_content_rect.write() = content_rect;
                     last_grid = Some(grid);
                     last_pointer_rev = curr_pointer_rev;
                     let ts = now_ms();

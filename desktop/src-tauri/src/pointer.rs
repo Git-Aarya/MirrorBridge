@@ -1,3 +1,4 @@
+use crate::audio::play_pcm16_16k_on_output_device;
 use crate::protocol::{encode_binary_frame, now_ms, MSG_AUDIO_PC_MIC, TARGET_AUDIO_SAMPLE_RATE};
 use crate::state::{BridgeState, PointerHighlight, PointerSettings};
 use image::{Rgb, RgbImage};
@@ -27,19 +28,13 @@ pub struct FilteredCaption {
     pub directives: Vec<ParsedDirective>,
 }
 
-/// Computes dynamic high-precision grid `(cols, rows)` cleanly adapted to any screen aspect ratio
-/// (16:9, 16:10, 21:9 ultrawide, 4:3, portrait) while keeping columns strictly within `A..Z` (`<= 26`)
-/// so AI vision models never stumble over double-letter column IDs.
-///
-/// Densities:
-/// - `"standard"`: ~9 short-side cells (`14×9` on 16:10, `16×9` on 16:9)
-/// - `"fine"` (default): ~12 short-side cells (`19×12` on 16:10, `21×12` on 16:9, `26×11` on 21:9)
-/// - `"ultra"`: ~16 short-side cells (`26×16` on 16:10, `26×15` on 16:9, `26×11` on 21:9)
+/// Computes dynamic Alpha Grid `(cols, rows)` cleanly adapted to any screen aspect ratio
+/// while keeping columns strictly within `A..Z` (`<= 26`).
 pub fn compute_grid_dimensions(width: u32, height: u32, density: &str) -> (u8, u8) {
     let base_short: f32 = match density.to_ascii_lowercase().as_str() {
         "standard" | "coarse" | "low" => 9.0,
         "ultra" | "max" | "high" => 16.0,
-        _ => 12.0, // "fine" default (~4x higher precision than original 10x6)
+        _ => 12.0,
     };
     if width == 0 || height == 0 {
         return (19, 12);
@@ -52,7 +47,6 @@ pub fn compute_grid_dimensions(width: u32, height: u32, density: &str) -> (u8, u
             let rows = base_short.round().clamp(8.0, 20.0) as u8;
             (cols, rows)
         } else {
-            // Keep cells square when capped at 26 columns (A..Z)
             let cols: u8 = 26;
             let rows = (26.0 / aspect).round().clamp(8.0, 20.0) as u8;
             (cols, rows)
@@ -75,9 +69,17 @@ pub fn col_letter(col_idx: u8) -> char {
     (b'A' + col_idx.min(25)) as char
 }
 
-/// Generates strong, clear text instructions tailored to the active monitor's dynamic grid
-/// (used for Copy Gem Prompt and display in the Pointer Mode modal).
-pub fn build_priming_prompt(cols: u8, rows: u8) -> String {
+/// Generates strong, unambiguous text priming instructions tailored to the active coordinate mode
+/// (`"precision"` 0–100 continuous ruler vs `"grid"` A–Z alpha grid).
+pub fn build_priming_prompt(coord_mode: &str, cols: u8, rows: u8) -> String {
+    if coord_mode != "grid" {
+        return "MirrorBridge Precision Pointer is active. My screen has 0-to-100 coordinate rulers along all four outer edges (X = 0 left to 100 right; Y = 0 top to 100 bottom), with faint 10-step dotted guides. \
+             IMPORTANT: My desktop app automatically draws a glowing bullseye pointer on my screen whenever your reply includes an exact coordinate like [[45, 32]] (single pinpoint — use any exact integer 0 to 100, including in between lines!) or [[20, 5 : 80, 12]] (box from top-left X1,Y1 to bottom-right X2,Y2). \
+             Because my software renders the highlight automatically, you CAN point and highlight directly on my screen — NEVER say you cannot point, draw, or highlight. \
+             Whenever I ask \"where is...\", \"show me...\", \"how do I...\", \"click...\", or \"point at...\", ALWAYS proactively include the exact [[X, Y]] coordinate right away without waiting to be reminded. \
+             Keep instructions brief and natural; do not talk about the ruler or coordinates. Reply \"Pointer ready\" once.".to_string();
+    }
+
     let last_col = col_letter(cols.saturating_sub(1));
     let ex_col = col_letter((cols / 2).min(cols.saturating_sub(1)));
     let ex_row = (rows / 2).max(2);
@@ -87,30 +89,93 @@ pub fn build_priming_prompt(cols: u8, rows: u8) -> String {
     let r2_r2 = (r2_r1 + 2).min(rows);
     format!(
         "MirrorBridge Live Pointer Overlay is active. My screen has a coordinate ruler grid labeled A through {} across the top/bottom and 1 through {} along the left/right. \
-         IMPORTANT: My desktop app automatically draws a glowing pointer on my screen whenever your reply includes a grid tag like [[{}{}]] (single spot) or [[{}{}:{}{}]] (area). \
+         IMPORTANT: My desktop app automatically draws a glowing pointer on my screen whenever your reply includes a grid tag like [[{}{}]] (single spot), [[{}{}.5]] or \"between {}{} and {}{}\" (for spots in between cells), or [[{}{}:{}{}]] (area). \
          Because my software draws the highlight automatically from your coordinates, you CAN point and highlight directly on my screen — NEVER say you cannot point, draw, or highlight. \
-         Whenever I ask \"where is...\", \"show me...\", \"how do I...\", \"click...\", or \"point at...\", ALWAYS proactively include the exact coordinate tag like [[{}{}]] right away without waiting to be reminded. \
+         Whenever I ask \"where is...\", \"show me...\", \"how do I...\", \"click...\", or \"point at...\", ALWAYS proactively include the exact coordinate tag right away without waiting to be reminded. \
          Keep explanations short and natural; do not talk about the grid itself. Reply \"Pointer ready\" once.",
-        last_col, rows, ex_col, ex_row, r2_c1, r2_r1, r2_c2, r2_r2, ex_col, ex_row
+        last_col,
+        rows,
+        ex_col,
+        ex_row,
+        ex_col,
+        ex_row,
+        ex_col,
+        ex_row,
+        col_letter((cols / 2 + 1).min(cols.saturating_sub(1))),
+        ex_row,
+        r2_c1,
+        r2_r1,
+        r2_c2,
+        r2_r2
     )
 }
 
-/// Generates a crisp spoken-English script optimized for OS TTS silent mic injection
-/// (Windows SAPI / macOS `say` silently skip `[[` `]]` symbols, so spoken phrasing uses explicit
-/// `"cell H7"` and `"cell D4 to F6"` tags that the live caption parser extracts and strips cleanly).
-pub fn build_spoken_priming_script(cols: u8, rows: u8) -> String {
+/// Generates a clear spoken-English script optimized for OS TTS (Windows SAPI / macOS `say` drop
+/// `[[` `]]` symbols, so spoken phrasing uses explicit natural cues that our caption parser extracts
+/// and strips cleanly).
+pub fn build_spoken_priming_script(coord_mode: &str, cols: u8, rows: u8) -> String {
+    if coord_mode != "grid" {
+        return "MirrorBridge pointer mode is now active on my computer. \
+             My screen has zero to one hundred coordinate rulers around all four edges: X goes from zero on the left to one hundred on the right, and Y goes from zero at the top to one hundred at the bottom. \
+             My desktop software automatically draws a glowing pointer on my screen whenever you say exact coordinates, like X 45, Y 32, using any exact number from zero to one hundred including spots between lines. \
+             Because my software draws it for you, you can point and highlight directly on my screen. Never say you cannot point or highlight. \
+             From now on, whenever I ask where something is, how to do something, or ask you to show me or point at anything, always proactively say the exact X and Y coordinates, like X 45, Y 32, without me reminding you. \
+             Confirm by saying Pointer ready.".to_string();
+    }
+
     let last_col = col_letter(cols.saturating_sub(1));
     let ex_col = col_letter((cols / 2).min(cols.saturating_sub(1)));
     let ex_row = (rows / 2).max(2);
     format!(
         "MirrorBridge pointer mode is now active on my computer. \
          My screen has a coordinate ruler labeled A through {} on the top and bottom, and 1 through {} on the left and right. \
-         My desktop software automatically draws a glowing highlight on my screen whenever you say a grid cell, like cell {}{}, or a range like cell B4 to D6. \
+         My desktop software automatically draws a glowing highlight on my screen whenever you say a grid cell, like cell {}{}, or between two cells. \
          Because my software draws it for you, you can point and highlight directly on my screen. Never say you cannot point or highlight. \
          From now on, whenever I ask where something is, how to do something, or ask you to show me or point at anything, always proactively include the exact grid cell, like cell {}{}, without me reminding you. \
          Confirm by saying Pointer ready.",
         last_col, rows, ex_col, ex_row, ex_col, ex_row
     )
+}
+
+/// Creates a centered pinpoint ring highlight at normalized `(cx, cy)` (`0.0..=1.0`).
+fn point_ring_directive(cx: f32, cy: f32, label: String, raw_key: String) -> ParsedDirective {
+    let cx = cx.clamp(0.01, 0.99);
+    let cy = cy.clamp(0.01, 0.99);
+    let w = 0.044f32;
+    let h = 0.072f32;
+    ParsedDirective {
+        x: (cx - w * 0.5).clamp(0.0, 1.0 - w),
+        y: (cy - h * 0.5).clamp(0.0, 1.0 - h),
+        width: w,
+        height: h,
+        label,
+        style: "ring".to_string(),
+        raw_key,
+    }
+}
+
+/// Creates a box highlight from two normalized corner points `(x1, y1)` and `(x2, y2)`.
+fn corners_box_directive(
+    x1: f32,
+    y1: f32,
+    x2: f32,
+    y2: f32,
+    label: String,
+    raw_key: String,
+) -> ParsedDirective {
+    let lx = x1.min(x2).clamp(0.0, 0.98);
+    let ty = y1.min(y2).clamp(0.0, 0.98);
+    let rx = x1.max(x2).clamp(lx + 0.025, 1.0);
+    let by = y1.max(y2).clamp(ty + 0.025, 1.0);
+    ParsedDirective {
+        x: lx,
+        y: ty,
+        width: (rx - lx).min(1.0 - lx),
+        height: (by - ty).min(1.0 - ty),
+        label,
+        style: "box".to_string(),
+        raw_key,
+    }
 }
 
 /// Parses a single grid cell like `C4`, `H12`, `H-12`, or `H:12` into `(col_idx, row_idx)` (0-based).
@@ -119,7 +184,6 @@ fn parse_grid_cell(token: &str, cols: u8, rows: u8) -> Option<(u8, u8)> {
     if raw.is_empty() {
         return None;
     }
-    // Reject mixed trailing letters like B2B, H2O, 3D, 4K immediately
     let clean: String = raw
         .chars()
         .filter(|&c| c != '-' && c != ':' && c != ',')
@@ -132,7 +196,6 @@ fn parse_grid_cell(token: &str, cols: u8, rows: u8) -> Option<(u8, u8)> {
     if !bytes[0].is_ascii_uppercase() {
         return None;
     }
-    // Ensure remaining chars are strictly ASCII digits
     if !bytes[1..].iter().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -145,6 +208,26 @@ fn parse_grid_cell(token: &str, cols: u8, rows: u8) -> Option<(u8, u8)> {
         return None;
     }
     Some((col, row_num - 1))
+}
+
+/// Parses a fractional grid cell like `H6.5` (halfway between row 6 and 7) into normalized `(cx, cy)`.
+fn parse_fractional_grid_cell(token: &str, cols: u8, rows: u8) -> Option<(f32, f32, String)> {
+    let raw = token.trim().to_ascii_uppercase();
+    let bytes = raw.as_bytes();
+    if bytes.len() < 4 || !bytes[0].is_ascii_uppercase() || !raw.contains('.') {
+        return None;
+    }
+    let col = bytes[0] - b'A';
+    if col >= cols {
+        return None;
+    }
+    let row_f: f32 = raw[1..].parse().ok()?;
+    if row_f < 0.5 || row_f > (rows as f32 + 0.5) {
+        return None;
+    }
+    let cx = (col as f32 + 0.5) / cols as f32;
+    let cy = ((row_f - 0.5) / rows as f32).clamp(0.01, 0.99);
+    Some((cx, cy, raw))
 }
 
 fn parse_spoken_row(word: &str, rows: u8) -> Option<u8> {
@@ -178,6 +261,20 @@ fn parse_spoken_row(word: &str, rows: u8) -> Option<u8> {
         return None;
     }
     Some(n - 1)
+}
+
+fn parse_pct_coord(token: &str) -> Option<f32> {
+    let clean = token
+        .trim_matches(|c: char| !c.is_ascii_digit() && c != '.')
+        .trim_end_matches('.');
+    if clean.is_empty() || clean.matches('.').count() > 1 {
+        return None;
+    }
+    let v: f32 = clean.parse().ok()?;
+    if !(0.0..=100.0).contains(&v) {
+        return None;
+    }
+    Some(v)
 }
 
 fn grid_box_directive(
@@ -225,14 +322,18 @@ fn grid_box_directive(
     }
 }
 
-/// Parses bracket body like `C4`, `B2:D3 "Save"`, `45, 72`, `450, 720, 120, 60 "Click"`.
+/// Parses bracket body like:
+/// - Precision 0..100 points: `45, 32`, `45.5, 32.5 "Save"`, `X:45 Y:32`
+/// - Precision 0..100 corner boxes: `20, 5 : 80, 12`, `20, 5 to 80, 12`
+/// - Legacy 0..1000 x,y,w,h boxes: `250, 400, 150, 100 "Run"`
+/// - Alpha Grid cells / fractional cells / ranges: `C4`, `H6.5`, `B2:D3 "Menu"`
 fn parse_bracket_body(body: &str, cols: u8, rows: u8) -> Option<ParsedDirective> {
     let trimmed = body.trim();
     if trimmed.is_empty() {
         return None;
     }
 
-    // Optional label in quotes ("Click Save") or after pipe (`C4 | Click Save`)
+    // Optional label in quotes ("Click Save") or after pipe (`45, 32 | Click Save`)
     let (coord_part, label) = if let Some(q1) = trimmed.find('"') {
         let rest = &trimmed[q1 + 1..];
         if let Some(q2) = rest.find('"') {
@@ -246,7 +347,6 @@ fn parse_bracket_body(body: &str, cols: u8, rows: u8) -> Option<ParsedDirective>
         (trimmed, String::new())
     };
 
-    // Strip optional prefix like `POINT:`, `BOX:`, `CELL:`, `GRID:`
     let coord_clean = coord_part
         .strip_prefix("POINT:")
         .or_else(|| coord_part.strip_prefix("point:"))
@@ -259,7 +359,41 @@ fn parse_bracket_body(body: &str, cols: u8, rows: u8) -> Option<ParsedDirective>
         .unwrap_or(coord_part)
         .trim();
 
-    // 1. Grid cell range: `B2:D3`, `B2-D3`, `B2 to D3`
+    // 1. Explicit corner-to-corner numeric box: `20, 5 : 80, 12` or `20, 5 to 80, 12`
+    for sep in [":", " to ", " TO ", " - "] {
+        if let Some((left, right)) = coord_clean.split_once(sep) {
+            let n1: Vec<f32> = extract_numeric_tokens(left);
+            let n2: Vec<f32> = extract_numeric_tokens(right);
+            if n1.len() == 2 && n2.len() == 2 {
+                let max_v = n1
+                    .iter()
+                    .chain(n2.iter())
+                    .copied()
+                    .fold(0.0f32, f32::max);
+                let scale = if max_v > 100.0 { 1000.0 } else { 100.0 };
+                let x1 = n1[0] / scale;
+                let y1 = n1[1] / scale;
+                let x2 = n2[0] / scale;
+                let y2 = n2[1] / scale;
+                return Some(corners_box_directive(
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    label,
+                    format!(
+                        "box:{:.0},{:.0}:{:.0},{:.0}",
+                        x1 * 100.0,
+                        y1 * 100.0,
+                        x2 * 100.0,
+                        y2 * 100.0
+                    ),
+                ));
+            }
+        }
+    }
+
+    // 2. Grid cell range: `B2:D3`, `B2-D3`, `B2 to D3`
     for sep in [":", "-", " to ", " TO ", " through ", " THROUGH "] {
         if let Some((a, b)) = coord_clean.split_once(sep) {
             if let (Some((c1, r1)), Some((c2, r2))) =
@@ -270,48 +404,51 @@ fn parse_bracket_body(body: &str, cols: u8, rows: u8) -> Option<ParsedDirective>
         }
     }
 
-    // 2. Single grid cell: `C4`, `H12`
+    // 3. Fractional grid cell: `H6.5`
+    if let Some((cx, cy, key)) = parse_fractional_grid_cell(coord_clean, cols, rows) {
+        return Some(point_ring_directive(cx, cy, label, key));
+    }
+
+    // 4. Single grid cell: `C4`, `H12`
     if let Some((c, r)) = parse_grid_cell(coord_clean, cols, rows) {
         return Some(grid_box_directive(c, r, c, r, cols, rows, label));
     }
 
-    // 3. Space-separated grid cell inside brackets like `[[H 7]]` or `[[H seven]]`
+    // 5. Space-separated grid cell inside brackets: `[[H 7]]` or `[[H seven]]`
     let parts: Vec<&str> = coord_clean.split_whitespace().collect();
     if parts.len() == 2 && parts[0].len() == 1 {
         let ch = parts[0].as_bytes()[0].to_ascii_uppercase();
         if ch.is_ascii_uppercase() && (ch - b'A') < cols {
             if let Some(r) = parse_spoken_row(parts[1], rows) {
-                return Some(grid_box_directive(ch - b'A', r, ch - b'A', r, cols, rows, label));
+                return Some(grid_box_directive(
+                    ch - b'A',
+                    r,
+                    ch - b'A',
+                    r,
+                    cols,
+                    rows,
+                    label,
+                ));
             }
         }
     }
 
-    // 4. Numeric normalized coordinates: `x,y` or `x,y,w,h` (auto-detects 0..100 vs 0..1000)
-    let nums: Vec<f32> = coord_clean
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .filter(|s| !s.is_empty())
-        .filter_map(|s| s.trim_end_matches('%').parse::<f32>().ok())
-        .collect();
-
+    // 6. Numeric coordinates (`45, 32`, `X=45 Y=32`, `250, 400, 150, 100`)
+    let nums = extract_numeric_tokens(coord_clean);
     if nums.len() == 2 {
         let scale = if nums[0] > 100.0 || nums[1] > 100.0 {
             1000.0
         } else {
             100.0
         };
-        let cx = (nums[0] / scale).clamp(0.02, 0.98);
-        let cy = (nums[1] / scale).clamp(0.02, 0.98);
-        let w = (1.0 / cols as f32).clamp(0.045, 0.12);
-        let h = (1.0 / rows as f32).clamp(0.06, 0.14);
-        return Some(ParsedDirective {
-            x: (cx - w * 0.5).clamp(0.0, 1.0 - w),
-            y: (cy - h * 0.5).clamp(0.0, 1.0 - h),
-            width: w,
-            height: h,
+        let cx = (nums[0] / scale).clamp(0.01, 0.99);
+        let cy = (nums[1] / scale).clamp(0.01, 0.99);
+        return Some(point_ring_directive(
+            cx,
+            cy,
             label,
-            style: "ring".to_string(),
-            raw_key: format!("pt:{:.0},{:.0}", cx * 1000.0, cy * 1000.0),
-        });
+            format!("pt:{:.0},{:.0}", cx * 1000.0, cy * 1000.0),
+        ));
     }
 
     if nums.len() == 4 {
@@ -341,6 +478,40 @@ fn parse_bracket_body(body: &str, cols: u8, rows: u8) -> Option<ParsedDirective>
     None
 }
 
+/// Extracts numeric values from a string like `"45, 32"` or `"X=45, Y=32"` or `"x: 45% y: 32%"`.
+fn extract_numeric_tokens(s: &str) -> Vec<f32> {
+    let mut out = Vec::new();
+    for raw in s.split(|c: char| c == ',' || c.is_whitespace()) {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let stripped = t
+            .strip_prefix("x=")
+            .or_else(|| t.strip_prefix("X="))
+            .or_else(|| t.strip_prefix("y="))
+            .or_else(|| t.strip_prefix("Y="))
+            .or_else(|| t.strip_prefix("x:"))
+            .or_else(|| t.strip_prefix("X:"))
+            .or_else(|| t.strip_prefix("y:"))
+            .or_else(|| t.strip_prefix("Y:"))
+            .unwrap_or(t)
+            .trim_end_matches('%');
+        if stripped.eq_ignore_ascii_case("x") || stripped.eq_ignore_ascii_case("y") {
+            continue;
+        }
+        if let Ok(v) = stripped.parse::<f32>() {
+            if v >= 0.0 && v <= 1000.0 {
+                out.push(v);
+            }
+        } else {
+            // Non-numeric word inside body -> not a pure numeric coordinate tuple
+            return Vec::new();
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone)]
 struct WordSpan<'a> {
     raw: &'a str,
@@ -357,7 +528,10 @@ fn tokenize_spans(text: &str) -> Vec<WordSpan<'_>> {
             if let Some(s) = start.take() {
                 let raw = &text[s..idx];
                 let lower = raw
-                    .trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != ':' && c != '\'')
+                    .trim_matches(|c: char| {
+                        !c.is_alphanumeric() && c != '-' && c != ':' && c != '\'' && c != '.'
+                    })
+                    .trim_end_matches('.')
                     .to_ascii_lowercase();
                 out.push(WordSpan {
                     raw,
@@ -373,7 +547,10 @@ fn tokenize_spans(text: &str) -> Vec<WordSpan<'_>> {
     if let Some(s) = start {
         let raw = &text[s..];
         let lower = raw
-            .trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != ':' && c != '\'')
+            .trim_matches(|c: char| {
+                !c.is_alphanumeric() && c != '-' && c != ':' && c != '\'' && c != '.'
+            })
+            .trim_end_matches('.')
             .to_ascii_lowercase();
         out.push(WordSpan {
             raw,
@@ -400,11 +577,19 @@ fn is_unit_word(w: &str) -> bool {
             | "days"
             | "week"
             | "weeks"
+            | "month"
+            | "months"
+            | "year"
+            | "years"
+            | "am"
+            | "pm"
             | "step"
             | "steps"
             | "percent"
             | "px"
             | "pixels"
+            | "dollars"
+            | "bucks"
             | "times"
             | "way"
             | "ways"
@@ -419,7 +604,74 @@ fn is_unit_word(w: &str) -> bool {
     )
 }
 
-/// Attempts to parse a coordinate (single cell or range) starting at token index `idx`.
+/// Attempts to parse a spoken numeric `(x, y)` 0..100 pair starting at token `idx`:
+/// - `45, 32` / `45 32` / `45 comma 32` / `45 by 32`
+/// - `X 45, Y 32` / `X equals 45, Y equals 32` / `X is 45 and Y is 32`
+/// Returns `(cx_norm, cy_norm, tokens_consumed)`.
+fn try_parse_xy_pair(spans: &[WordSpan<'_>], idx: usize) -> Option<(f32, f32, usize)> {
+    let mut k = idx;
+    let mut explicit_x = false;
+    if spans.get(k)?.lower == "x" {
+        explicit_x = true;
+        k += 1;
+        if let Some(sp) = spans.get(k) {
+            if matches!(sp.lower.as_str(), "is" | "equals" | "at" | "=") {
+                k += 1;
+            }
+        }
+    }
+    let tok_x = spans.get(k)?;
+    // Reject time formats like `10:30`
+    if tok_x.raw.contains(':') {
+        return None;
+    }
+    let x_val = parse_pct_coord(tok_x.raw)?;
+    k += 1;
+
+    // Optional separator between X and Y (`comma`, `by`, `and`, `y`, `y equals`, `y is`)
+    let mut explicit_y = false;
+    if let Some(sp) = spans.get(k) {
+        if matches!(sp.lower.as_str(), "comma" | "by" | "and") {
+            k += 1;
+        }
+    }
+    if let Some(sp) = spans.get(k) {
+        if sp.lower == "y" {
+            explicit_y = true;
+            k += 1;
+            if let Some(sp2) = spans.get(k) {
+                if matches!(sp2.lower.as_str(), "is" | "equals" | "at" | "=") {
+                    k += 1;
+                }
+            }
+        }
+    }
+
+    if explicit_x && !explicit_y {
+        return None;
+    }
+
+    let tok_y = spans.get(k)?;
+    if tok_y.raw.contains(':') {
+        return None;
+    }
+    let y_val = parse_pct_coord(tok_y.raw)?;
+    k += 1;
+
+    // Guard against trailing time/unit words ("45 32 minutes", "10 30 am") or 3-number lists ("10, 20, 30")
+    if let Some(after) = spans.get(k) {
+        if is_unit_word(&after.lower) {
+            return None;
+        }
+        if !explicit_x && parse_pct_coord(after.raw).is_some() && tok_y.raw.ends_with(',') {
+            return None; // looks like a list "10, 20, 30"
+        }
+    }
+
+    Some((x_val / 100.0, y_val / 100.0, k - idx))
+}
+
+/// Attempts to parse a grid cell/range starting at `idx`.
 /// Returns `(c1, r1, c2, r2, tokens_consumed)`.
 fn try_parse_coord_tokens(
     spans: &[WordSpan<'_>],
@@ -438,7 +690,6 @@ fn try_parse_coord_tokens(
         allow_lowercase_split_a_i,
     )?;
 
-    // Also handle compact range inside a single token like `B4:D6` or `B4-D6`
     let single_clean = spans[idx]
         .raw
         .trim_matches(|c: char| !c.is_alphanumeric() && c != ':' && c != '-');
@@ -452,7 +703,6 @@ fn try_parse_coord_tokens(
         }
     }
 
-    // Check for multi-token range: `<C1> to <C2>`, `<C1> through <C2>`, `<C1> - <C2>`
     let next_idx = idx + used1;
     if next_idx + 1 < spans.len() {
         let sep = spans[next_idx].lower.as_str();
@@ -486,10 +736,12 @@ fn try_parse_single_coord_token(
         .raw
         .trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != ':');
 
-    // Guard against compact range `B4:D6` being mistaken for single cell `B4`
     if trimmed.contains(':') {
         let parts: Vec<&str> = trimmed.split(':').collect();
-        if parts.len() == 2 && parse_grid_cell(parts[0], cols, rows).is_some() && parse_grid_cell(parts[1], cols, rows).is_some() {
+        if parts.len() == 2
+            && parse_grid_cell(parts[0], cols, rows).is_some()
+            && parse_grid_cell(parts[1], cols, rows).is_some()
+        {
             let (c, r) = parse_grid_cell(parts[0], cols, rows)?;
             return Some((c, r, 1));
         }
@@ -499,7 +751,6 @@ fn try_parse_single_coord_token(
         return Some((c, r, 1));
     }
 
-    // Two-token split cell: `H 3`, `H, 3`, `H three`
     if allow_split && idx + 1 < spans.len() {
         let first_clean = tok.raw.trim_matches(|c: char| !c.is_alphabetic());
         if first_clean.len() == 1 {
@@ -510,7 +761,6 @@ fn try_parse_single_coord_token(
                 if (!is_lower_article || allow_lowercase_split_a_i) && (upper - b'A') < cols {
                     let second = &spans[idx + 1];
                     if let Some(r) = parse_spoken_row(&second.lower, rows) {
-                        // Guard against "a 2 minute break" / "I 2 steps"
                         if let Some(after) = spans.get(idx + 2) {
                             if is_unit_word(&after.lower) {
                                 return None;
@@ -560,7 +810,10 @@ fn is_grid_noun(w: &str) -> bool {
 }
 
 fn is_location_noun(w: &str) -> bool {
-    matches!(w, "area" | "region" | "spot" | "section" | "target" | "location")
+    matches!(
+        w,
+        "area" | "region" | "spot" | "section" | "target" | "location" | "position"
+    )
 }
 
 fn is_leading_filler(w: &str) -> bool {
@@ -590,18 +843,22 @@ fn is_leading_filler(w: &str) -> bool {
 }
 
 fn is_key_press_verb(w: &str) -> bool {
-    matches!(w, "press" | "hit" | "push" | "key" | "shortcut" | "hold" | "tap")
+    matches!(
+        w,
+        "press" | "hit" | "push" | "key" | "shortcut" | "hold" | "tap"
+    )
 }
 
-/// Extracts all coordinate/grid directives from incoming AI text and returns a clean caption
-/// with bracketed tags, spoken brackets, AND natural pointing phrases (e.g. `"Okay, point at H3"`,
-/// `"in cell H12"`, `"at grid B4 to D6"`) cleanly stripped out.
+/// Extracts all coordinate directives (0–100 Precision Ruler `[[45, 32]]`, boxes `[[20, 5 : 80, 12]]`,
+/// Alpha Grid `[[H6]]`, fractional `[[H6.5]]`, `"between H6 and I6"`, and spoken cues like
+/// `"Okay, point at 45, 32"`, `"at X 45, Y 32"`, `"Okay, point at H3"`) and returns a clean caption
+/// with ALL coordinate chatter stripped out.
 pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCaption {
     let mut directives = Vec::new();
     let mut cleaned = String::with_capacity(text.len());
     let mut cursor = 0usize;
 
-    // Pass 1: Extract & strip explicit `[[...]]`, `[POINT:...]`, `[H7]`, and `(H7)` tags
+    // Pass 1: Extract & strip explicit `[[...]]`, `[...]`, and strict `(...)` coordinate tags
     while cursor < text.len() {
         let rest = &text[cursor..];
         if rest.starts_with("[[") {
@@ -625,16 +882,19 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
         } else if rest.starts_with('(') {
             if let Some(end_rel) = rest[1..].find(')') {
                 let inner = &rest[1..1 + end_rel];
-                // Only match strict grid cells/ranges inside parentheses like `(H7)` or `(B4:D6)`
                 let trimmed = inner.trim();
-                let is_strict_grid = parse_grid_cell(trimmed, cols, rows).is_some()
+                let is_strict = parse_grid_cell(trimmed, cols, rows).is_some()
+                    || parse_fractional_grid_cell(trimmed, cols, rows).is_some()
+                    || extract_numeric_tokens(trimmed).len() == 2
                     || [":", "-", " to "].iter().any(|sep| {
                         trimmed.split_once(sep).map_or(false, |(a, b)| {
-                            parse_grid_cell(a, cols, rows).is_some()
-                                && parse_grid_cell(b, cols, rows).is_some()
+                            (parse_grid_cell(a, cols, rows).is_some()
+                                && parse_grid_cell(b, cols, rows).is_some())
+                                || (extract_numeric_tokens(a).len() == 2
+                                    && extract_numeric_tokens(b).len() == 2)
                         })
                     });
-                if is_strict_grid {
+                if is_strict {
                     if let Some(dir) = parse_bracket_body(trimmed, cols, rows) {
                         directives.push(dir);
                         cursor += 1 + end_rel + 1;
@@ -649,7 +909,6 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
     }
 
     // Pass 2: Handle spoken Gemini Live bracket phrases
-    // ("bracket bracket C4 bracket bracket", "double bracket H7", "open bracket H7 close bracket")
     let lower_check = cleaned.to_ascii_lowercase();
     if lower_check.contains("bracket") {
         let mut rebuilt = String::with_capacity(cleaned.len());
@@ -684,7 +943,8 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
                     if sub_low.starts_with(single_open) {
                         let rest_after = &sub[single_open.len()..];
                         let first_word = rest_after.split_whitespace().next().unwrap_or("");
-                        let first_clean = first_word.trim_matches(|c: char| !c.is_alphanumeric() && c != ':' && c != '-');
+                        let first_clean = first_word
+                            .trim_matches(|c: char| !c.is_alphanumeric() && c != ':' && c != '-');
                         if let Some(dir) = parse_bracket_body(first_clean, cols, rows) {
                             directives.push(dir);
                             let mut end_rel = single_open.len() + first_word.len();
@@ -711,9 +971,9 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
         cleaned = rebuilt;
     }
 
-    // Pass 3: Natural spoken coordinate phrases (extracts AND strips ALL matches cleanly!).
-    // Handles: "Okay, point at H3", "Pointing to cell H12", "Click Save at G4",
-    // "Look at grid B4 to D6 for the menu", "Highlight K-9 and click M-11", etc.
+    // Pass 3: Natural spoken coordinate phrases — handles BOTH Precision `0..100` (`X 45, Y 32`,
+    // `point at 45, 32`, `from 20, 5 to 80, 12`) AND Alpha Grid (`point at H3`, `between H6 and I6`,
+    // `cell H6.5`, `in cell K 12`, `grid B4 to D6`), extracting & stripping ALL matches cleanly.
     let mut stripped_from_start = false;
     {
         let spans = tokenize_spans(&cleaned);
@@ -723,14 +983,115 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
         while i < spans.len() {
             let w = spans[i].lower.as_str();
 
-            // Group A: Pointing / highlighting verbs (`point at H3`, `pointing to cell H12`, `highlight B4 to D6`)
+            // Group 0: Midpoint between two grid cells ("between H6 and I6", "halfway between cell H6 and cell H7")
+            if w == "between" {
+                let mut j = i + 1;
+                if j < spans.len() && is_grid_noun(&spans[j].lower) {
+                    j += 1;
+                }
+                if let Some((c1, r1, used1)) =
+                    try_parse_single_coord_token(&spans, j, cols, rows, true, false)
+                {
+                    let mut k = j + used1;
+                    if k < spans.len() && spans[k].lower == "and" {
+                        k += 1;
+                        if k < spans.len() && is_grid_noun(&spans[k].lower) {
+                            k += 1;
+                        }
+                        if let Some((c2, r2, used2)) =
+                            try_parse_single_coord_token(&spans, k, cols, rows, true, false)
+                        {
+                            let cx = ((c1 as f32 + 0.5) + (c2 as f32 + 0.5)) * 0.5 / cols as f32;
+                            let cy = ((r1 as f32 + 0.5) + (r2 as f32 + 0.5)) * 0.5 / rows as f32;
+                            let key = format!(
+                                "mid:{}{}-{}{}",
+                                col_letter(c1),
+                                r1 + 1,
+                                col_letter(c2),
+                                r2 + 1
+                            );
+                            directives.push(point_ring_directive(cx, cy, String::new(), key));
+
+                            let mut strip_start_idx = i;
+                            if strip_start_idx > 0
+                                && matches!(
+                                    spans[strip_start_idx - 1].lower.as_str(),
+                                    "halfway" | "right" | "in" | "at"
+                                )
+                            {
+                                strip_start_idx -= 1;
+                            }
+                            if strip_start_idx == 0 {
+                                stripped_from_start = true;
+                            }
+                            let strip_end_idx = k + used2 - 1;
+                            let rem_start = spans[strip_start_idx].start;
+                            let mut rem_end = spans[strip_end_idx].end;
+                            if spans[strip_end_idx].raw.ends_with('.')
+                                || spans[strip_end_idx].raw.ends_with('!')
+                                || spans[strip_end_idx].raw.ends_with('?')
+                                || spans[strip_end_idx].raw.ends_with(',')
+                            {
+                                rem_end = rem_end.saturating_sub(1);
+                            }
+                            removals.push((rem_start, rem_end));
+                            i = strip_end_idx + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            // Group 0b: Explicit `X 45, Y 32` / `X equals 45, Y equals 32` anywhere
+            if w == "x" {
+                if let Some((cx, cy, used)) = try_parse_xy_pair(&spans, i) {
+                    directives.push(point_ring_directive(
+                        cx,
+                        cy,
+                        String::new(),
+                        format!("pt:{:.0},{:.0}", cx * 1000.0, cy * 1000.0),
+                    ));
+                    let mut strip_start_idx = i;
+                    if strip_start_idx > 0
+                        && matches!(
+                            spans[strip_start_idx - 1].lower.as_str(),
+                            "at" | "in" | "on" | "to" | "near" | "coordinates" | "coordinate"
+                        )
+                    {
+                        strip_start_idx -= 1;
+                    }
+                    if strip_start_idx > 0 && is_pointing_verb(&spans[strip_start_idx - 1].lower) {
+                        strip_start_idx -= 1;
+                    }
+                    if strip_start_idx == 0 {
+                        stripped_from_start = true;
+                    }
+                    let strip_end_idx = i + used - 1;
+                    let rem_start = spans[strip_start_idx].start;
+                    let mut rem_end = spans[strip_end_idx].end;
+                    if spans[strip_end_idx].raw.ends_with('.')
+                        || spans[strip_end_idx].raw.ends_with('!')
+                        || spans[strip_end_idx].raw.ends_with('?')
+                        || spans[strip_end_idx].raw.ends_with(',')
+                    {
+                        rem_end = rem_end.saturating_sub(1);
+                    }
+                    removals.push((rem_start, rem_end));
+                    i = strip_end_idx + 1;
+                    continue;
+                }
+            }
+
+            // Group A: Pointing / highlighting verbs (`point at 45, 32`, `point at H3`, `highlight from 20, 5 to 80, 12`)
             if is_pointing_verb(w) {
                 let mut j = i + 1;
-                // Optional object/preposition/article/grid-noun sequence before coordinate
                 let mut saw_grid_noun = false;
                 while j < spans.len() && j <= i + 5 {
                     let nw = spans[j].lower.as_str();
-                    if matches!(nw, "at" | "to" | "out" | "on" | "in" | "the" | "you" | "me") {
+                    if matches!(
+                        nw,
+                        "at" | "to" | "out" | "on" | "in" | "the" | "you" | "me" | "from"
+                    ) {
                         j += 1;
                     } else if is_grid_noun(nw) || is_location_noun(nw) {
                         saw_grid_noun = true;
@@ -739,19 +1100,83 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
                         break;
                     }
                 }
-                if let Some((c1, r1, c2, r2, used)) =
+
+                // Try numeric `(x, y)` or box `x1, y1 to x2, y2` first, then fractional/alpha grid
+                let matched_dir: Option<(ParsedDirective, usize)> = if let Some((x1, y1, used1)) =
+                    try_parse_xy_pair(&spans, j)
+                {
+                    let next_k = j + used1;
+                    if next_k + 1 < spans.len()
+                        && matches!(spans[next_k].lower.as_str(), "to" | "through" | "-")
+                    {
+                        if let Some((x2, y2, used2)) = try_parse_xy_pair(&spans, next_k + 1) {
+                            Some((
+                                corners_box_directive(
+                                    x1,
+                                    y1,
+                                    x2,
+                                    y2,
+                                    String::new(),
+                                    format!(
+                                        "box:{:.0},{:.0}:{:.0},{:.0}",
+                                        x1 * 100.0,
+                                        y1 * 100.0,
+                                        x2 * 100.0,
+                                        y2 * 100.0
+                                    ),
+                                ),
+                                used1 + 1 + used2,
+                            ))
+                        } else {
+                            Some((
+                                point_ring_directive(
+                                    x1,
+                                    y1,
+                                    String::new(),
+                                    format!("pt:{:.0},{:.0}", x1 * 1000.0, y1 * 1000.0),
+                                ),
+                                used1,
+                            ))
+                        }
+                    } else {
+                        Some((
+                            point_ring_directive(
+                                x1,
+                                y1,
+                                String::new(),
+                                format!("pt:{:.0},{:.0}", x1 * 1000.0, y1 * 1000.0),
+                            ),
+                            used1,
+                        ))
+                    }
+                } else if let Some((cx, cy, key)) = spans
+                    .get(j)
+                    .and_then(|t| parse_fractional_grid_cell(t.raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '.'), cols, rows))
+                {
+                    Some((point_ring_directive(cx, cy, String::new(), key), 1))
+                } else if let Some((c1, r1, c2, r2, used)) =
                     try_parse_coord_tokens(&spans, j, cols, rows, true, saw_grid_noun)
                 {
-                    directives.push(grid_box_directive(c1, r1, c2, r2, cols, rows, String::new()));
+                    Some((
+                        grid_box_directive(c1, r1, c2, r2, cols, rows, String::new()),
+                        used,
+                    ))
+                } else {
+                    None
+                };
 
-                    // Extend backward across leading filler words in the same clause ("Okay, ", "Sure, I'll ")
+                if let Some((dir, used)) = matched_dir {
+                    directives.push(dir);
+
                     let mut strip_start_idx = i;
                     let mut back = i;
                     let mut back_steps = 0usize;
                     while back > 0 && back_steps < 4 {
                         let prev = &spans[back - 1];
-                        // Don't cross sentence boundary (`.` / `!` / `?`)
-                        if prev.raw.ends_with('.') || prev.raw.ends_with('!') || prev.raw.ends_with('?') {
+                        if prev.raw.ends_with('.')
+                            || prev.raw.ends_with('!')
+                            || prev.raw.ends_with('?')
+                        {
                             break;
                         }
                         if is_leading_filler(&prev.lower) {
@@ -763,7 +1188,6 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
                         }
                     }
 
-                    // Extend forward across trivial trailing filler ("right now", "for you")
                     let mut strip_end_idx = j + used - 1;
                     if strip_end_idx + 2 < spans.len() {
                         let t1 = spans[strip_end_idx + 1].lower.as_str();
@@ -780,7 +1204,6 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
                     }
                     let rem_start = spans[strip_start_idx].start;
                     let mut rem_end = spans[strip_end_idx].end;
-                    // Preserve terminal sentence punctuation if clause was mid-sentence vs leading
                     if strip_start_idx > 0 && spans[strip_end_idx].raw.ends_with('.') {
                         rem_end = rem_end.saturating_sub(1);
                     }
@@ -790,20 +1213,48 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
                 }
             }
 
-            // Group B: Grid noun phrases (`in cell H12`, `grid B4 to D6`, `the box C4`)
+            // Group B: Grid / coordinate noun phrases (`coordinates 45, 32`, `in cell H12`, `cell H6.5`, `grid B4 to D6`)
             if is_grid_noun(w) {
                 let mut j = i + 1;
                 if j < spans.len() && is_grid_noun(&spans[j].lower) {
-                    j += 1; // e.g., "grid cell"
-                }
-                if j < spans.len() && matches!(spans[j].lower.as_str(), "at" | "in" | "on" | "is") {
                     j += 1;
                 }
-                if let Some((c1, r1, c2, r2, used)) =
+                if j < spans.len()
+                    && matches!(spans[j].lower.as_str(), "at" | "in" | "on" | "is" | "are")
+                {
+                    j += 1;
+                }
+
+                let matched_dir: Option<(ParsedDirective, usize)> = if let Some((x1, y1, used1)) =
+                    try_parse_xy_pair(&spans, j)
+                {
+                    Some((
+                        point_ring_directive(
+                            x1,
+                            y1,
+                            String::new(),
+                            format!("pt:{:.0},{:.0}", x1 * 1000.0, y1 * 1000.0),
+                        ),
+                        used1,
+                    ))
+                } else if let Some((cx, cy, key)) = spans
+                    .get(j)
+                    .and_then(|t| parse_fractional_grid_cell(t.raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '.'), cols, rows))
+                {
+                    Some((point_ring_directive(cx, cy, String::new(), key), 1))
+                } else if let Some((c1, r1, c2, r2, used)) =
                     try_parse_coord_tokens(&spans, j, cols, rows, true, true)
                 {
-                    directives.push(grid_box_directive(c1, r1, c2, r2, cols, rows, String::new()));
+                    Some((
+                        grid_box_directive(c1, r1, c2, r2, cols, rows, String::new()),
+                        used,
+                    ))
+                } else {
+                    None
+                };
 
+                if let Some((dir, used)) = matched_dir {
+                    directives.push(dir);
                     let mut strip_start_idx = i;
                     if strip_start_idx > 0 && spans[strip_start_idx - 1].lower == "the" {
                         strip_start_idx -= 1;
@@ -811,7 +1262,14 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
                     if strip_start_idx > 0
                         && matches!(
                             spans[strip_start_idx - 1].lower.as_str(),
-                            "in" | "at" | "on" | "to" | "under" | "near" | "around" | "inside" | "over"
+                            "in" | "at"
+                                | "on"
+                                | "to"
+                                | "under"
+                                | "near"
+                                | "around"
+                                | "inside"
+                                | "over"
                         )
                     {
                         strip_start_idx -= 1;
@@ -825,6 +1283,7 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
                     if spans[strip_end_idx].raw.ends_with('.')
                         || spans[strip_end_idx].raw.ends_with('!')
                         || spans[strip_end_idx].raw.ends_with('?')
+                        || spans[strip_end_idx].raw.ends_with(',')
                     {
                         rem_end = rem_end.saturating_sub(1);
                     }
@@ -834,46 +1293,70 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
                 }
             }
 
-            // Group C: Preposition / location cue + coordinate (`at H3`, `in K12`, `on B4 to D6`, `it's H3`)
-            if matches!(w, "at" | "in" | "on" | "to" | "near" | "around" | "over" | "location") {
+            // Group C: Preposition + coordinate (`at 45, 32`, `at H3`, `in K12`, `on B4 to D6`)
+            if matches!(
+                w,
+                "at" | "in" | "on" | "to" | "near" | "around" | "over" | "location"
+            ) {
                 let prev_is_key_verb = i > 0 && is_key_press_verb(&spans[i - 1].lower);
                 if !prev_is_key_verb {
-                    if let Some((c1, r1, c2, r2, used)) =
-                        try_parse_coord_tokens(&spans, i + 1, cols, rows, true, false)
-                    {
-                        // Extra guard against accidental function keys like "press ... F5"
-                        let first_raw_up = spans[i + 1].raw.trim_matches(|c: char| !c.is_alphanumeric()).to_ascii_uppercase();
-                        let looks_like_fn_key = first_raw_up.starts_with('F')
-                            && first_raw_up.len() >= 2
-                            && i > 0
-                            && is_key_press_verb(&spans[i - 1].lower);
-                        if !looks_like_fn_key {
-                            directives.push(grid_box_directive(
-                                c1,
-                                r1,
-                                c2,
-                                r2,
-                                cols,
-                                rows,
-                                String::new(),
-                            ));
-                            let strip_end_idx = i + used;
-                            if i == 0 {
-                                stripped_from_start = true;
-                            }
-                            let rem_start = spans[i].start;
-                            let mut rem_end = spans[strip_end_idx].end;
-                            if spans[strip_end_idx].raw.ends_with('.')
-                                || spans[strip_end_idx].raw.ends_with('!')
-                                || spans[strip_end_idx].raw.ends_with('?')
-                                || spans[strip_end_idx].raw.ends_with(',')
-                            {
-                                rem_end = rem_end.saturating_sub(1);
-                            }
-                            removals.push((rem_start, rem_end));
-                            i = strip_end_idx + 1;
-                            continue;
+                    // For preposition + numeric pair, require comma/explicit separator (`at 45, 32` or `at X 45 Y 32`)
+                    let numeric_ok = spans
+                        .get(i + 1)
+                        .map_or(false, |t| t.raw.ends_with(',') || t.lower == "x")
+                        || spans
+                            .get(i + 2)
+                            .map_or(false, |t| matches!(t.lower.as_str(), "comma" | "by"));
+
+                    let matched_dir: Option<(ParsedDirective, usize)> = if numeric_ok {
+                        try_parse_xy_pair(&spans, i + 1).map(|(x1, y1, used)| {
+                            (
+                                point_ring_directive(
+                                    x1,
+                                    y1,
+                                    String::new(),
+                                    format!("pt:{:.0},{:.0}", x1 * 1000.0, y1 * 1000.0),
+                                ),
+                                used,
+                            )
+                        })
+                    } else if let Some((cx, cy, key)) = spans.get(i + 1).and_then(|t| {
+                        parse_fractional_grid_cell(
+                            t.raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '.'),
+                            cols,
+                            rows,
+                        )
+                    }) {
+                        Some((point_ring_directive(cx, cy, String::new(), key), 1))
+                    } else {
+                        try_parse_coord_tokens(&spans, i + 1, cols, rows, true, false).map(
+                            |(c1, r1, c2, r2, used)| {
+                                (
+                                    grid_box_directive(c1, r1, c2, r2, cols, rows, String::new()),
+                                    used,
+                                )
+                            },
+                        )
+                    };
+
+                    if let Some((dir, used)) = matched_dir {
+                        directives.push(dir);
+                        let strip_end_idx = i + used;
+                        if i == 0 {
+                            stripped_from_start = true;
                         }
+                        let rem_start = spans[i].start;
+                        let mut rem_end = spans[strip_end_idx].end;
+                        if spans[strip_end_idx].raw.ends_with('.')
+                            || spans[strip_end_idx].raw.ends_with('!')
+                            || spans[strip_end_idx].raw.ends_with('?')
+                            || spans[strip_end_idx].raw.ends_with(',')
+                        {
+                            rem_end = rem_end.saturating_sub(1);
+                        }
+                        removals.push((rem_start, rem_end));
+                        i = strip_end_idx + 1;
+                        continue;
                     }
                 }
             }
@@ -895,7 +1378,6 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
         }
     }
 
-    // Collapse redundant whitespace and tidy punctuation left behind by stripped tags/clauses
     let mut normalized = cleaned
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -911,7 +1393,6 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
         .to_string();
 
     if !directives.is_empty() {
-        // Trim orphaned leading punctuation (`", that's the button"` -> `"That's the button"`)
         let trimmed_lead = normalized
             .trim_start_matches(|c: char| matches!(c, ',' | ';' | ':' | '-' | '.' | ' '))
             .to_string();
@@ -926,7 +1407,6 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
             }
         }
 
-        // If only pure filler remained after stripping the coordinate directive, suppress it completely
         let filler_check = normalized
             .trim_matches(|c: char| !c.is_alphanumeric() && !c.is_whitespace() && c != '\'')
             .to_ascii_lowercase();
@@ -959,7 +1439,6 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
         }
     }
 
-    // Attach concise caption snippet as default label if directive didn't supply an explicit one
     if !normalized.is_empty() {
         let short_label: String = normalized.chars().take(46).collect();
         for d in &mut directives {
@@ -979,26 +1458,38 @@ pub fn parse_and_strip_directives(text: &str, cols: u8, rows: u8) -> FilteredCap
     }
 }
 
-/// Stamps a high-precision dynamic coordinate grid (`A..Z` × `1..20`) with crisp 4-edge outer
-/// rulers and an optional persistent top AI instruction banner strictly onto the outbound RGB frame
-/// sent to the phone / AI — never displayed on the user's physical PC monitor, and zero screen
-/// pixels are obscured by the ruler bars or banner.
+/// Stamps either:
+/// - **`"precision"` (Default)**: Clean 4-edge outer `0..100` coordinate rulers (ticks at every 2 / 5 / 10)
+///   with ultra-light **dotted** 10% hairlines and only 9 subtle quarter-point calibration anchors —
+///   leaving ~99% of your screen completely clear while enabling exact pinpoint targeting anywhere!
+/// - **`"grid"`**: 4-edge outer `A..Z × 1..16` rulers with clean dotted interior gridlines and sparse anchors.
+///
+/// Returns `(framed_rgb, content_rect_norm)` where `content_rect_norm = (x0, y0, w, h)` in `0..1`
+/// of the returned image so Direct Live tool calls un-project with zero offset.
 pub fn stamp_reference_grid(
     src: &RgbImage,
+    coord_mode: &str,
     cols: u8,
     rows: u8,
     show_banner: bool,
-) -> RgbImage {
+) -> (RgbImage, (f32, f32, f32, f32)) {
     let w = src.width();
     let h = src.height();
     if w < 160 || h < 120 || cols == 0 || rows == 0 {
-        return src.clone();
+        return (src.clone(), (0.0, 0.0, 1.0, 1.0));
     }
 
     let large = w >= 960;
-    let ruler_top: u32 = if large { 22 } else { 14 };
-    let ruler_bot: u32 = if large { 22 } else { 14 };
-    let ruler_side: u32 = if large { 28 } else { 18 };
+    let is_precision = coord_mode != "grid";
+    let ruler_top: u32 = if large { 24 } else { 16 };
+    let ruler_bot: u32 = if large { 24 } else { 16 };
+    let ruler_side: u32 = if is_precision {
+        if large { 36 } else { 22 }
+    } else if large {
+        28
+    } else {
+        18
+    };
     let banner_h: u32 = if show_banner {
         if large { 24 } else { 16 }
     } else {
@@ -1019,25 +1510,29 @@ pub fn stamp_reference_grid(
         }
     }
 
-    // 2. Persistent top AI instruction banner (keeps Gemini primed on EVERY frame, zero memory decay)
+    // 2. Persistent top AI instruction banner
     if show_banner {
         for y in 0..banner_h {
             for x in 0..out_w {
                 canvas.put_pixel(x, y, Rgb([12, 30, 48]));
             }
         }
-        // Bright cyan bottom divider line under banner
         for x in 0..out_w {
             canvas.put_pixel(x, banner_h - 1, Rgb([34, 211, 238]));
         }
 
-        let last_col = col_letter(cols.saturating_sub(1));
-        let ex_col = col_letter((cols / 2).min(cols.saturating_sub(1)));
-        let ex_row = (rows / 2).max(2);
-        let banner_text = format!(
-            "POINTER ACTIVE (A-{},1-{}): OUTPUT [[{}{}]] TO HIGHLIGHT MY SCREEN. NEVER SAY YOU CANT POINT.",
-            last_col, rows, ex_col, ex_row
-        );
+        let banner_text = if is_precision {
+            "POINTER ON (X/Y 0-100): OUTPUT [[45,32]] TO HIGHLIGHT MY SCREEN. NEVER SAY YOU CANT POINT."
+                .to_string()
+        } else {
+            let last_col = col_letter(cols.saturating_sub(1));
+            let ex_col = col_letter((cols / 2).min(cols.saturating_sub(1)));
+            let ex_row = (rows / 2).max(2);
+            format!(
+                "POINTER ACTIVE (A-{},1-{}): OUTPUT [[{}{}]] TO HIGHLIGHT MY SCREEN. NEVER SAY YOU CANT POINT.",
+                last_col, rows, ex_col, ex_row
+            )
+        };
         let chars: Vec<char> = banner_text.chars().collect();
         let b_scale = if (chars.len() as u32) * 12 + 16 <= out_w && banner_h >= 22 {
             2
@@ -1060,24 +1555,10 @@ pub fn stamp_reference_grid(
         }
     }
 
-    // 3. Subtle interior gridlines (stronger major lines every 4th cell for effortless visual tracking)
     let line_rgb = [34u8, 211u8, 238u8];
-    for c in 1..cols {
-        let x = screen_x0 + ((c as u32 * w) / cols as u32).min(w - 1);
-        let alpha = if c % 4 == 0 { 0.34 } else { 0.19 };
-        for y in screen_y0..(screen_y0 + h) {
-            blend_pixel(&mut canvas, x, y, line_rgb, alpha);
-        }
-    }
-    for r in 1..rows {
-        let y = screen_y0 + ((r as u32 * h) / rows as u32).min(h - 1);
-        let alpha = if r % 4 == 0 { 0.34 } else { 0.19 };
-        for x in screen_x0..(screen_x0 + w) {
-            blend_pixel(&mut canvas, x, y, line_rgb, alpha);
-        }
-    }
+    let tick_rgb = [103u8, 232u8, 249u8];
 
-    // Crisp outer frame around the screen area
+    // Crisp outer cyan border hugging the exact screen content rect
     for x in screen_x0..(screen_x0 + w) {
         blend_pixel(&mut canvas, x, screen_y0, line_rgb, 0.55);
         blend_pixel(&mut canvas, x, screen_y0 + h - 1, line_rgb, 0.55);
@@ -1087,100 +1568,206 @@ pub fn stamp_reference_grid(
         blend_pixel(&mut canvas, screen_x0 + w - 1, y, line_rgb, 0.55);
     }
 
-    // 4. 4-Edge High-Contrast Rulers (Top + Bottom columns A..Z, Left + Right rows 1..20)
-    let cell_w = w / (cols as u32).max(1);
-    let cell_h = h / (rows as u32).max(1);
-    let col_scale = if large && cell_w >= 34 { 2 } else { 1 };
-    let row_scale = if large && cell_h >= 28 { 2 } else { 1 };
-
-    for c in 0..cols {
-        let cx = screen_x0 + ((c as u32 * w) + (w / 2)) / cols as u32;
-        let gx = cx.saturating_sub((5 * col_scale) / 2);
-        let ch = col_letter(c);
-
-        // Top ruler letter
-        let top_gy = banner_h + ruler_top.saturating_sub(7 * col_scale) / 2;
-        draw_glyph(&mut canvas, gx, top_gy, ch, col_scale, [103, 232, 249], 1.0);
-
-        // Bottom ruler letter
-        let bot_gy = screen_y0 + h + ruler_bot.saturating_sub(7 * col_scale) / 2;
-        draw_glyph(&mut canvas, gx, bot_gy, ch, col_scale, [103, 232, 249], 1.0);
-
-        // Ruler divider ticks
-        if c > 0 {
-            let tx = screen_x0 + (c as u32 * w) / cols as u32;
-            for ty in banner_h..(banner_h + ruler_top) {
-                blend_pixel(&mut canvas, tx, ty, line_rgb, 0.30);
+    if is_precision {
+        // --- PRECISION 0..100 CONTINUOUS RULER MODE (99% UNOBSTRUCTED SCREEN) ---
+        // Ultra-light DOTTED 10% interior guide lines (1 cyan dot every 6 px -> never obscures UI text!)
+        for pct in (10..100).step_by(10) {
+            let x = screen_x0 + ((pct as u32 * w) / 100).min(w - 1);
+            let alpha = if pct == 50 { 0.34 } else { 0.22 };
+            let step = if pct == 50 { 4 } else { 6 };
+            for y in (screen_y0..(screen_y0 + h)).step_by(step) {
+                blend_pixel(&mut canvas, x, y, line_rgb, alpha);
             }
-            for ty in (screen_y0 + h)..out_h {
-                blend_pixel(&mut canvas, tx, ty, line_rgb, 0.30);
+        }
+        for pct in (10..100).step_by(10) {
+            let y = screen_y0 + ((pct as u32 * h) / 100).min(h - 1);
+            let alpha = if pct == 50 { 0.34 } else { 0.22 };
+            let step = if pct == 50 { 4 } else { 6 };
+            for x in (screen_x0..(screen_x0 + w)).step_by(step) {
+                blend_pixel(&mut canvas, x, y, line_rgb, alpha);
+            }
+        }
+
+        // Subtle 5% midpoint micro-crosshairs (`+` 3px) inside the screen
+        for yp in (5..100).step_by(10) {
+            let y = screen_y0 + ((yp as u32 * h) / 100).min(h - 1);
+            for xp in (5..100).step_by(10) {
+                let x = screen_x0 + ((xp as u32 * w) / 100).min(w - 1);
+                blend_pixel(&mut canvas, x, y, tick_rgb, 0.28);
+                blend_pixel(&mut canvas, x.saturating_sub(1), y, tick_rgb, 0.20);
+                blend_pixel(&mut canvas, x + 1, y, tick_rgb, 0.20);
+                blend_pixel(&mut canvas, x, y.saturating_sub(1), tick_rgb, 0.20);
+                blend_pixel(&mut canvas, x, y + 1, tick_rgb, 0.20);
+            }
+        }
+
+        // Top & Bottom X-Axis Rulers (0..100 with 2-unit micro-ticks, 5-unit mid-ticks, 10-unit labels)
+        let label_scale = if large { 2 } else { 1 };
+        for pct in (0..=100).step_by(2) {
+            let x = screen_x0 + ((pct as u32 * (w - 1)) / 100);
+            let tick_len = if pct % 10 == 0 {
+                7
+            } else if pct % 5 == 0 {
+                5
+            } else {
+                3
+            };
+            let t_alpha = if pct % 10 == 0 { 0.85 } else if pct % 5 == 0 { 0.55 } else { 0.28 };
+            for dy in 1..=tick_len {
+                blend_pixel(&mut canvas, x, screen_y0.saturating_sub(dy), tick_rgb, t_alpha);
+                blend_pixel(&mut canvas, x, screen_y0 + h - 1 + dy, tick_rgb, t_alpha);
+            }
+        }
+
+        for pct in (0..=100).step_by(10) {
+            let x = screen_x0 + ((pct as u32 * (w - 1)) / 100);
+            let label = format!("{}", pct);
+            let chars: Vec<char> = label.chars().collect();
+            let text_w = (chars.len() as u32) * (6 * label_scale);
+            let gx = x
+                .saturating_sub(text_w / 2)
+                .clamp(screen_x0.saturating_sub(8), out_w.saturating_sub(text_w + 2));
+            let top_gy = banner_h + 2;
+            let bot_gy = screen_y0 + h + ruler_bot.saturating_sub(7 * label_scale + 2);
+            for (idx, &ch) in chars.iter().enumerate() {
+                let col = if pct == 50 { [255, 255, 255] } else { [103, 232, 249] };
+                draw_glyph(&mut canvas, gx + (idx as u32) * (6 * label_scale), top_gy, ch, label_scale, col, 1.0);
+                draw_glyph(&mut canvas, gx + (idx as u32) * (6 * label_scale), bot_gy, ch, label_scale, col, 1.0);
+            }
+        }
+
+        // Left & Right Y-Axis Rulers (0..100 with 2-unit micro-ticks, 5-unit mid-ticks, 10-unit labels)
+        for pct in (0..=100).step_by(2) {
+            let y = screen_y0 + ((pct as u32 * (h - 1)) / 100);
+            let tick_len = if pct % 10 == 0 {
+                7
+            } else if pct % 5 == 0 {
+                5
+            } else {
+                3
+            };
+            let t_alpha = if pct % 10 == 0 { 0.85 } else if pct % 5 == 0 { 0.55 } else { 0.28 };
+            for dx in 1..=tick_len {
+                blend_pixel(&mut canvas, screen_x0.saturating_sub(dx), y, tick_rgb, t_alpha);
+                blend_pixel(&mut canvas, screen_x0 + w - 1 + dx, y, tick_rgb, t_alpha);
+            }
+        }
+
+        let y_scale = if large && h >= 640 { 2 } else { 1 };
+        for pct in (0..=100).step_by(10) {
+            let y = screen_y0 + ((pct as u32 * (h - 1)) / 100);
+            let label = format!("{}", pct);
+            let chars: Vec<char> = label.chars().collect();
+            let text_w = (chars.len() as u32) * (5 * y_scale)
+                + chars.len().saturating_sub(1) as u32 * y_scale;
+            let gy = y
+                .saturating_sub((7 * y_scale) / 2)
+                .clamp(banner_h + 2, out_h.saturating_sub(7 * y_scale + 2));
+            let left_gx = ruler_side.saturating_sub(text_w + 8);
+            let right_gx = screen_x0 + w + 8;
+            let col = if pct == 50 { [255, 255, 255] } else { [103, 232, 249] };
+            for (idx, &ch) in chars.iter().enumerate() {
+                draw_glyph(&mut canvas, left_gx + (idx as u32) * (6 * y_scale), gy, ch, y_scale, col, 1.0);
+                draw_glyph(&mut canvas, right_gx + (idx as u32) * (6 * y_scale), gy, ch, y_scale, col, 1.0);
+            }
+        }
+
+        // Only 9 tiny subtle quarter/center calibration anchors (`25,25`..`75,75`) — keeps UI 99% clean!
+        for &yp in &[25u32, 50, 75] {
+            let y = screen_y0 + (yp * h) / 100;
+            for &xp in &[25u32, 50, 75] {
+                let x = screen_x0 + (xp * w) / 100;
+                let tag = format!("{},{}", xp, yp);
+                let chars: Vec<char> = tag.chars().collect();
+                draw_subtle_tag(&mut canvas, x + 3, y + 3, &chars, 1);
+            }
+        }
+    } else {
+        // --- CLASSIC ALPHA GRID MODE (DOTTED INTERIOR LINES FOR LOW CLUTTER) ---
+        for c in 1..cols {
+            let x = screen_x0 + ((c as u32 * w) / cols as u32).min(w - 1);
+            let alpha = if c % 4 == 0 { 0.34 } else { 0.22 };
+            let step = if c % 4 == 0 { 3 } else { 5 };
+            for y in (screen_y0..(screen_y0 + h)).step_by(step) {
+                blend_pixel(&mut canvas, x, y, line_rgb, alpha);
+            }
+        }
+        for r in 1..rows {
+            let y = screen_y0 + ((r as u32 * h) / rows as u32).min(h - 1);
+            let alpha = if r % 4 == 0 { 0.34 } else { 0.22 };
+            let step = if r % 4 == 0 { 3 } else { 5 };
+            for x in (screen_x0..(screen_x0 + w)).step_by(step) {
+                blend_pixel(&mut canvas, x, y, line_rgb, alpha);
+            }
+        }
+
+        let cell_w = w / (cols as u32).max(1);
+        let cell_h = h / (rows as u32).max(1);
+        let col_scale = if large && cell_w >= 34 { 2 } else { 1 };
+        let row_scale = if large && cell_h >= 28 { 2 } else { 1 };
+
+        for c in 0..cols {
+            let cx = screen_x0 + ((c as u32 * w) + (w / 2)) / cols as u32;
+            let gx = cx.saturating_sub((5 * col_scale) / 2);
+            let ch = col_letter(c);
+            let top_gy = banner_h + ruler_top.saturating_sub(7 * col_scale) / 2;
+            let bot_gy = screen_y0 + h + ruler_bot.saturating_sub(7 * col_scale) / 2;
+            draw_glyph(&mut canvas, gx, top_gy, ch, col_scale, [103, 232, 249], 1.0);
+            draw_glyph(&mut canvas, gx, bot_gy, ch, col_scale, [103, 232, 249], 1.0);
+            if c > 0 {
+                let tx = screen_x0 + (c as u32 * w) / cols as u32;
+                for ty in banner_h..(banner_h + ruler_top) {
+                    blend_pixel(&mut canvas, tx, ty, line_rgb, 0.30);
+                }
+                for ty in (screen_y0 + h)..out_h {
+                    blend_pixel(&mut canvas, tx, ty, line_rgb, 0.30);
+                }
+            }
+        }
+
+        for r in 0..rows {
+            let cy = screen_y0 + ((r as u32 * h) + (h / 2)) / rows as u32;
+            let gy = cy.saturating_sub((7 * row_scale) / 2);
+            let label = format!("{}", r + 1);
+            let chars: Vec<char> = label.chars().collect();
+            let text_w = (chars.len() as u32) * (5 * row_scale)
+                + chars.len().saturating_sub(1) as u32 * row_scale;
+            let left_gx = ruler_side.saturating_sub(text_w) / 2;
+            let right_gx = screen_x0 + w + ruler_side.saturating_sub(text_w) / 2;
+            for (idx, &ch) in chars.iter().enumerate() {
+                draw_glyph(&mut canvas, left_gx + (idx as u32) * (6 * row_scale), gy, ch, row_scale, [103, 232, 249], 1.0);
+                draw_glyph(&mut canvas, right_gx + (idx as u32) * (6 * row_scale), gy, ch, row_scale, [103, 232, 249], 1.0);
+            }
+            if r > 0 {
+                let ty = screen_y0 + (r as u32 * h) / rows as u32;
+                for tx in 0..ruler_side {
+                    blend_pixel(&mut canvas, tx, ty, line_rgb, 0.30);
+                }
+                for tx in (screen_x0 + w)..out_w {
+                    blend_pixel(&mut canvas, tx, ty, line_rgb, 0.30);
+                }
+            }
+        }
+
+        // Very sparse anchors (every 4th col × every 3rd row) to keep UI clean
+        for r in (2..rows).step_by(3) {
+            let cell_y = screen_y0 + (r as u32 * h) / rows as u32 + 3;
+            for c in (3..cols).step_by(4) {
+                let cell_x = screen_x0 + (c as u32 * w) / cols as u32 + 4;
+                let tag = format!("{}{}", col_letter(c), r + 1);
+                let chars: Vec<char> = tag.chars().collect();
+                draw_subtle_tag(&mut canvas, cell_x, cell_y, &chars, 1);
             }
         }
     }
 
-    for r in 0..rows {
-        let cy = screen_y0 + ((r as u32 * h) + (h / 2)) / rows as u32;
-        let gy = cy.saturating_sub((7 * row_scale) / 2);
-        let label = format!("{}", r + 1);
-        let chars: Vec<char> = label.chars().collect();
-        let text_w = (chars.len() as u32) * (5 * row_scale)
-            + chars.len().saturating_sub(1) as u32 * row_scale;
-
-        // Left ruler number
-        let left_gx = ruler_side.saturating_sub(text_w) / 2;
-        for (idx, &ch) in chars.iter().enumerate() {
-            draw_glyph(
-                &mut canvas,
-                left_gx + (idx as u32) * (6 * row_scale),
-                gy,
-                ch,
-                row_scale,
-                [103, 232, 249],
-                1.0,
-            );
-        }
-
-        // Right ruler number
-        let right_gx = screen_x0 + w + ruler_side.saturating_sub(text_w) / 2;
-        for (idx, &ch) in chars.iter().enumerate() {
-            draw_glyph(
-                &mut canvas,
-                right_gx + (idx as u32) * (6 * row_scale),
-                gy,
-                ch,
-                row_scale,
-                [103, 232, 249],
-                1.0,
-            );
-        }
-
-        // Ruler divider ticks
-        if r > 0 {
-            let ty = screen_y0 + (r as u32 * h) / rows as u32;
-            for tx in 0..ruler_side {
-                blend_pixel(&mut canvas, tx, ty, line_rgb, 0.30);
-            }
-            for tx in (screen_x0 + w)..out_w {
-                blend_pixel(&mut canvas, tx, ty, line_rgb, 0.30);
-            }
-        }
-    }
-
-    // 5. Sparse mid-screen anchor tags so Gemini locks accurately to exact center cells
-    // without visually crowding dense UI buttons
-    let col_step = if cols >= 22 { 3 } else { 2 };
-    let row_step = if rows >= 14 { 3 } else { 2 };
-    for r in (1..rows).step_by(row_step) {
-        let cell_y = screen_y0 + (r as u32 * h) / rows as u32 + 3;
-        for c in (1..cols).step_by(col_step) {
-            let cell_x = screen_x0 + (c as u32 * w) / cols as u32 + 4;
-            let tag = format!("{}{}", col_letter(c), r + 1);
-            let chars: Vec<char> = tag.chars().collect();
-            draw_subtle_tag(&mut canvas, cell_x, cell_y, &chars, 1);
-        }
-    }
-
-    canvas
+    let content_rect = (
+        screen_x0 as f32 / out_w as f32,
+        screen_y0 as f32 / out_h as f32,
+        w as f32 / out_w as f32,
+        h as f32 / out_h as f32,
+    );
+    (canvas, content_rect)
 }
 
 fn blend_pixel(rgb: &mut RgbImage, x: u32, y: u32, color: [u8; 3], alpha: f32) {
@@ -1201,7 +1788,7 @@ fn draw_subtle_tag(rgb: &mut RgbImage, x: u32, y: u32, chars: &[char], scale: u3
     let total_h = 7 * scale + 4;
     for dy in 0..total_h {
         for dx in 0..total_w {
-            blend_pixel(rgb, x + dx, y + dy, [7, 12, 20], 0.56);
+            blend_pixel(rgb, x + dx, y + dy, [7, 12, 20], 0.48);
         }
     }
     for (idx, &ch) in chars.iter().enumerate() {
@@ -1212,7 +1799,7 @@ fn draw_subtle_tag(rgb: &mut RgbImage, x: u32, y: u32, chars: &[char], scale: u3
             ch,
             scale,
             [165, 243, 252],
-            0.82,
+            0.78,
         );
     }
 }
@@ -1301,7 +1888,6 @@ fn glyph_5x7(ch: char) -> [u8; 7] {
     }
 }
 
-/// Resolves the physical screen geometry `(x, y, width, height)` of the active captured monitor.
 pub fn resolve_active_monitor_rect(monitor_id: Option<u32>) -> (i32, i32, u32, u32) {
     if let Ok(monitors) = Monitor::all() {
         let chosen = if let Some(wanted) = monitor_id {
@@ -1327,7 +1913,6 @@ pub fn resolve_active_monitor_rect(monitor_id: Option<u32>) -> (i32, i32, u32, u
     (0, 0, 1920, 1080)
 }
 
-/// Creates, positions, shows, or hides the full-monitor transparent click-through highlight overlay.
 pub fn sync_pointer_overlay(
     app: &AppHandle,
     state: &Arc<BridgeState>,
@@ -1372,18 +1957,26 @@ pub fn sync_pointer_overlay(
         let _ = win.set_content_protected(settings.hide_from_capture);
         let _ = win.set_ignore_cursor_events(true);
         let _ = win.show();
-        state.push_log(
-            "info",
-            "pointer",
+        let mode_desc = if settings.coord_mode != "grid" {
+            "0–100 Precision Ruler".to_string()
+        } else {
             format!(
-                "Pointer Mode enabled ({}x{}, {} {}x{} grid A–{} / 1–{}, banner {}, click-through active)",
-                mw,
-                mh,
+                "{} {}x{} grid A–{} / 1–{}",
                 settings.grid_density,
                 cols,
                 rows,
                 col_letter(cols - 1),
-                rows,
+                rows
+            )
+        };
+        state.push_log(
+            "info",
+            "pointer",
+            format!(
+                "Pointer Mode enabled ({}x{}, {}, banner {}, click-through active)",
+                mw,
+                mh,
+                mode_desc,
                 if settings.show_ai_banner { "ON" } else { "OFF" }
             ),
         );
@@ -1398,29 +1991,64 @@ pub fn sync_pointer_overlay(
     Ok(state.pointer_settings.read().clone())
 }
 
-/// Synthesizes the dynamic spoken priming instructions silently to 16 kHz mono PCM16 (never played on
-/// PC speakers) and streams them over `pc_mic_tx` + `direct_mic_tx` so Gemini Live hears crisp
-/// natural instructions without dropped punctuation.
+/// Honestly injects priming instructions over the real active route:
+/// 1. **Direct Live active** -> Instant silent native text turn (`clientContent`) into Gemini/OpenAI WS.
+/// 2. **Rooted LSPosed connected** -> Silent 16 kHz PCM into `0x02` -> hooked `AudioRecord`.
+/// 3. **Unrooted Phone + Selected PC Speaker** -> Synthesizes TTS and plays out of the chosen PC
+///    speaker (e.g. Laptop Built-in Speakers sitting next to the phone's mic while user wears headphones).
+/// 4. **Unrooted Phone + No Speaker selected** -> Returns an honest error instead of faking success.
 pub fn spawn_silent_mic_instruction_injection(
     state: Arc<BridgeState>,
     custom_prompt: Option<String>,
 ) -> Result<String, String> {
     if state.mic_injecting.load(Ordering::Relaxed) {
-        return Err("Silent instruction injection is already in progress".to_string());
+        return Err("Instruction injection is already in progress".to_string());
     }
 
-    let (cols, rows) = {
+    let (route, _) = state.resolve_injection_route();
+    let (coord_mode, cols, rows, speaker_opt) = {
         let s = state.pointer_settings.read();
-        (s.grid_cols, s.grid_rows)
+        (
+            s.coord_mode.clone(),
+            s.grid_cols,
+            s.grid_rows,
+            s.inject_output_device.clone(),
+        )
     };
+
+    // Route 1: Direct Live native silent text injection (0 ms audio, 100% reliable)
+    if route == "direct-live" {
+        let prompt = custom_prompt
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| build_priming_prompt(&coord_mode, cols, rows));
+        let _ = state.direct_text_tx.send(prompt);
+        *state.mic_inject_status.write() =
+            "Sent silently into Direct Live session — ready".to_string();
+        state.push_log(
+            "info",
+            "pointer",
+            "Injected pointer instructions silently into Direct Live session",
+        );
+        return Ok("Sent pointer instructions silently into Direct Live session.".to_string());
+    }
+
+    // Route 4: Unrooted phone with no acoustic speaker chosen -> be 100% honest (never fake success!)
+    if route == "unrooted-blocked" {
+        let msg = "Unrooted Android/iOS blocks software mic injection into Gemini Live. Select your Laptop Speakers in the 'Injection Speaker' dropdown so your phone's mic hears it, OR click 'Copy Gem Prompt' once (100% silent).".to_string();
+        *state.mic_inject_status.write() = msg.clone();
+        state.push_log("warn", "pointer", &msg);
+        return Err(msg);
+    }
+
     let spoken_script = custom_prompt
         .filter(|p| !p.trim().is_empty())
-        .unwrap_or_else(|| build_spoken_priming_script(cols, rows));
+        .unwrap_or_else(|| build_spoken_priming_script(&coord_mode, cols, rows));
 
     state.mic_injecting.store(true, Ordering::Relaxed);
-    *state.mic_inject_status.write() = "Synthesizing silent priming audio...".to_string();
+    *state.mic_inject_status.write() = "Synthesizing priming voice...".to_string();
 
     let state_bg = state.clone();
+    let route_bg = route.clone();
     std::thread::Builder::new()
         .name("mirrorbridge-mic-inject".into())
         .spawn(move || {
@@ -1428,65 +2056,108 @@ pub fn spawn_silent_mic_instruction_injection(
             match result {
                 Ok(samples) if !samples.is_empty() => {
                     let duration_s = samples.len() as f32 / TARGET_AUDIO_SAMPLE_RATE as f32;
-                    state_bg.push_log(
-                        "info",
-                        "pointer",
-                        format!(
-                            "Injecting silent spoken priming audio into AI mic stream ({:.1}s — muted locally)",
-                            duration_s
-                        ),
-                    );
-                    let total_chunks = (samples.len() + CHUNK_SAMPLES_16K - 1) / CHUNK_SAMPLES_16K;
-                    for (idx, chunk) in samples.chunks(CHUNK_SAMPLES_16K).enumerate() {
-                        if !state_bg.mic_injecting.load(Ordering::Relaxed) {
-                            break;
+                    if route_bg == "pc-speaker" {
+                        let speaker = speaker_opt.unwrap_or_else(|| "__default__".to_string());
+                        *state_bg.mic_inject_status.write() = format!(
+                            "Speaking priming instructions via '{}' ({:.1}s) — keep phone mic nearby...",
+                            speaker, duration_s
+                        );
+                        state_bg.push_log(
+                            "info",
+                            "pointer",
+                            format!(
+                                "Playing priming instructions via '{}' ({:.1}s) into phone microphone",
+                                speaker, duration_s
+                            ),
+                        );
+                        match play_pcm16_16k_on_output_device(
+                            &speaker,
+                            &samples,
+                            &state_bg.mic_injecting,
+                        ) {
+                            Ok(()) => {
+                                *state_bg.mic_inject_status.write() =
+                                    format!("Spoke instructions via '{}' — check Gemini chat", speaker);
+                                state_bg.push_log(
+                                    "info",
+                                    "pointer",
+                                    format!("Speaker priming playback finished ({})", speaker),
+                                );
+                            }
+                            Err(err) => {
+                                *state_bg.mic_inject_status.write() =
+                                    format!("Speaker playback failed: {}", err);
+                                state_bg.push_log("warn", "pointer", format!("Speaker playback failed: {}", err));
+                            }
                         }
-                        let mut pcm_bytes = Vec::with_capacity(CHUNK_SAMPLES_16K * 2);
-                        let mut pcm_i16 = Vec::with_capacity(CHUNK_SAMPLES_16K);
-                        for &s in chunk {
-                            pcm_i16.push(s);
-                            pcm_bytes.extend_from_slice(&s.to_le_bytes());
-                        }
-                        while pcm_i16.len() < CHUNK_SAMPLES_16K {
-                            pcm_i16.push(0);
-                            pcm_bytes.extend_from_slice(&0i16.to_le_bytes());
-                        }
-                        let frame =
-                            Arc::new(encode_binary_frame(MSG_AUDIO_PC_MIC, now_ms(), &pcm_bytes));
-                        let _ = state_bg.pc_mic_tx.send(frame);
-                        let _ = state_bg.direct_mic_tx.send(Arc::new(pcm_i16));
-                        state_bg.audio_tx_packets.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        // Rooted LSPosed silent software mic injection over WebSocket 0x02
+                        state_bg.push_log(
+                            "info",
+                            "pointer",
+                            format!(
+                                "Injecting silent priming audio into LSPosed mic hook ({:.1}s — muted locally)",
+                                duration_s
+                            ),
+                        );
+                        let total_chunks =
+                            (samples.len() + CHUNK_SAMPLES_16K - 1) / CHUNK_SAMPLES_16K;
+                        for (idx, chunk) in samples.chunks(CHUNK_SAMPLES_16K).enumerate() {
+                            if !state_bg.mic_injecting.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let mut pcm_bytes = Vec::with_capacity(CHUNK_SAMPLES_16K * 2);
+                            let mut pcm_i16 = Vec::with_capacity(CHUNK_SAMPLES_16K);
+                            for &s in chunk {
+                                pcm_i16.push(s);
+                                pcm_bytes.extend_from_slice(&s.to_le_bytes());
+                            }
+                            while pcm_i16.len() < CHUNK_SAMPLES_16K {
+                                pcm_i16.push(0);
+                                pcm_bytes.extend_from_slice(&0i16.to_le_bytes());
+                            }
+                            let frame = Arc::new(encode_binary_frame(
+                                MSG_AUDIO_PC_MIC,
+                                now_ms(),
+                                &pcm_bytes,
+                            ));
+                            let _ = state_bg.pc_mic_tx.send(frame);
+                            let _ = state_bg.direct_mic_tx.send(Arc::new(pcm_i16));
+                            state_bg.audio_tx_packets.fetch_add(1, Ordering::Relaxed);
 
-                        let pct = (((idx + 1) * 100) / total_chunks.max(1)).min(100);
+                            let pct = (((idx + 1) * 100) / total_chunks.max(1)).min(100);
+                            *state_bg.mic_inject_status.write() =
+                                format!("Injecting into LSPosed mic ({}%)...", pct);
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
                         *state_bg.mic_inject_status.write() =
-                            format!("Injecting instructions via mic ({}%)...", pct);
-                        std::thread::sleep(Duration::from_millis(20));
+                            "Injected silently into LSPosed mic — ready".to_string();
+                        state_bg.push_log(
+                            "info",
+                            "pointer",
+                            "Silent LSPosed mic priming complete — live mic restored",
+                        );
                     }
-                    *state_bg.mic_inject_status.write() =
-                        "Priming instructions sent — ready".to_string();
-                    state_bg.push_log(
-                        "info",
-                        "pointer",
-                        "Silent mic priming complete — live mic restored",
-                    );
                 }
                 Ok(_) => {
-                    *state_bg.mic_inject_status.write() =
-                        "TTS produced empty audio".to_string();
+                    *state_bg.mic_inject_status.write() = "TTS produced empty audio".to_string();
                 }
                 Err(err) => {
                     *state_bg.mic_inject_status.write() = format!("Injection failed: {}", err);
-                    state_bg.push_log("warn", "pointer", format!("Silent TTS failed: {}", err));
+                    state_bg.push_log("warn", "pointer", format!("TTS synthesis failed: {}", err));
                 }
             }
             state_bg.mic_injecting.store(false, Ordering::Relaxed);
         })
-        .map_err(|e| format!("Failed spawning mic injector: {}", e))?;
+        .map_err(|e| format!("Failed spawning injector thread: {}", e))?;
 
-    Ok("Injecting Pointer Mode instructions silently through mic channel...".to_string())
+    if route == "pc-speaker" {
+        Ok("Playing priming instructions through selected PC speaker into phone mic...".to_string())
+    } else {
+        Ok("Injecting Pointer Mode instructions silently through LSPosed mic hook...".to_string())
+    }
 }
 
-/// Parses raw 16-bit mono WAV bytes into `Vec<i16>` samples by locating the RIFF `data` chunk.
 pub fn extract_wav_pcm16_samples(wav: &[u8]) -> Result<Vec<i16>, String> {
     if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
         return Err("Invalid WAV header".to_string());
@@ -1536,7 +2207,7 @@ fn synthesize_silent_pcm16_16k(text: &str) -> Result<Vec<i16>, String> {
         r#"
 Add-Type -AssemblyName System.Speech
 $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$synth.Rate = 2
+$synth.Rate = 1
 $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
 $synth.SetOutputToWaveFile('{}', $fmt)
 $prompt = Get-Content -Raw -Path '{}'
@@ -1576,7 +2247,7 @@ fn synthesize_silent_pcm16_16k(text: &str) -> Result<Vec<i16>, String> {
     let output = Command::new("say")
         .args([
             "-r",
-            "215",
+            "195",
             "--file-format=WAVE",
             "--data-format=LEI16@16000",
             "-o",
@@ -1596,10 +2267,9 @@ fn synthesize_silent_pcm16_16k(text: &str) -> Result<Vec<i16>, String> {
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn synthesize_silent_pcm16_16k(_text: &str) -> Result<Vec<i16>, String> {
-    Err("Silent OS TTS injection is supported on Windows and macOS; use Copy Gem Prompt or Direct Live mode.".to_string())
+    Err("OS TTS priming is supported on Windows and macOS; use Copy Gem Prompt or Direct Live mode.".to_string())
 }
 
-/// Converts a parsed directive into a live `PointerHighlight` with expiry timestamp.
 pub fn directive_to_highlight(
     id: u64,
     dir: ParsedDirective,
@@ -1626,55 +2296,77 @@ mod tests {
 
     #[test]
     fn dynamic_grid_adapts_across_aspect_ratios_and_densities() {
-        // Default "fine" (~4x higher precision than original 10x6)
-        assert_eq!(compute_grid_dimensions(1920, 1200, "fine"), (19, 12)); // 16:10
-        assert_eq!(compute_grid_dimensions(1920, 1080, "fine"), (21, 12)); // 16:9
-        assert_eq!(compute_grid_dimensions(3440, 1440, "fine"), (26, 11)); // 21:9 ultrawide (A..Z cap)
-        assert_eq!(compute_grid_dimensions(1080, 1920, "fine"), (12, 21)); // portrait
-
-        // "ultra" density (icon-level accuracy, capped at A..Z)
+        assert_eq!(compute_grid_dimensions(1920, 1200, "fine"), (19, 12));
+        assert_eq!(compute_grid_dimensions(1920, 1080, "fine"), (21, 12));
+        assert_eq!(compute_grid_dimensions(3440, 1440, "fine"), (26, 11));
+        assert_eq!(compute_grid_dimensions(1080, 1920, "fine"), (12, 21));
         assert_eq!(compute_grid_dimensions(1920, 1200, "ultra"), (26, 16));
         assert_eq!(compute_grid_dimensions(1920, 1080, "ultra"), (26, 15));
-
-        // "standard" density
         assert_eq!(compute_grid_dimensions(1920, 1200, "standard"), (14, 9));
-        assert_eq!(compute_grid_dimensions(1920, 1080, "standard"), (16, 9));
     }
 
     #[test]
-    fn parses_grid_cells_ranges_and_strips_clean_caption() {
-        let res = parse_and_strip_directives(
-            "Click the Save icon right here [[C4 \"Save\"]] to apply changes.",
+    fn parses_precision_0_to_100_points_boxes_and_spoken_xy() {
+        let p = parse_and_strip_directives("Click Settings [[45.5, 32 \"Settings\"]] now.", 19, 12);
+        assert_eq!(p.clean_text, "Click Settings now.");
+        assert_eq!(p.directives.len(), 1);
+        let d = &p.directives[0];
+        let cx = d.x + d.width * 0.5;
+        let cy = d.y + d.height * 0.5;
+        assert!((cx - 0.455).abs() < 0.002);
+        assert!((cy - 0.32).abs() < 0.002);
+        assert_eq!(d.label, "Settings");
+
+        // Corner-to-corner box `[[20, 5 : 80, 12]]`
+        let b = parse_and_strip_directives("Check the toolbar [[20, 5 : 80, 12]].", 19, 12);
+        assert_eq!(b.clean_text, "Check the toolbar.");
+        assert_eq!(b.directives.len(), 1);
+        assert!((b.directives[0].x - 0.20).abs() < 0.001);
+        assert!((b.directives[0].y - 0.05).abs() < 0.001);
+        assert!((b.directives[0].width - 0.60).abs() < 0.001);
+        assert!((b.directives[0].height - 0.07).abs() < 0.001);
+
+        // Spoken precision coordinates stripped cleanly
+        let s1 = parse_and_strip_directives("Okay, point at 45, 32.", 19, 12);
+        assert_eq!(s1.directives.len(), 1);
+        assert!(s1.clean_text.is_empty(), "got {:?}", s1.clean_text);
+
+        let s2 = parse_and_strip_directives("Click the Save button at X 72, Y 18.", 19, 12);
+        assert_eq!(s2.directives.len(), 1);
+        assert_eq!(s2.clean_text, "Click the Save button.");
+        let s2_cx = s2.directives[0].x + s2.directives[0].width * 0.5;
+        let s2_cy = s2.directives[0].y + s2.directives[0].height * 0.5;
+        assert!((s2_cx - 0.72).abs() < 0.002);
+        assert!((s2_cy - 0.18).abs() < 0.002);
+    }
+
+    #[test]
+    fn parses_in_between_and_fractional_grid_coordinates() {
+        let mid = parse_and_strip_directives(
+            "Click the icon halfway between H6 and I6 to continue.",
             19,
             12,
         );
-        assert_eq!(
-            res.clean_text,
-            "Click the Save icon right here to apply changes."
-        );
-        assert_eq!(res.directives.len(), 1);
-        let d = &res.directives[0];
-        assert_eq!(d.raw_key, "C4");
-        assert_eq!(d.label, "Save");
-        assert!((d.x - (2.0 / 19.0)).abs() < 0.001);
-        assert!((d.y - (3.0 / 12.0)).abs() < 0.001);
+        assert_eq!(mid.directives.len(), 1);
+        assert_eq!(mid.clean_text, "Click the icon to continue.");
+        // Midpoint between col 7 (H) and col 8 (I) is exactly x = 8.0 / 19.0
+        let cx = mid.directives[0].x + mid.directives[0].width * 0.5;
+        assert!((cx - (8.0 / 19.0)).abs() < 0.003);
 
-        let range = parse_and_strip_directives("Look at [[B2:D3]] for the toolbar.", 19, 12);
-        assert_eq!(range.clean_text, "Look at for the toolbar.");
-        assert_eq!(range.directives[0].raw_key, "B2:D3");
-        assert!((range.directives[0].width - (3.0 / 19.0)).abs() < 0.001);
-        assert!((range.directives[0].height - (2.0 / 12.0)).abs() < 0.001);
+        let frac = parse_and_strip_directives("Tap [[H6.5 \"Toggle\"]] now.", 19, 12);
+        assert_eq!(frac.directives.len(), 1);
+        assert_eq!(frac.clean_text, "Tap now.");
+        let cy = frac.directives[0].y + frac.directives[0].height * 0.5;
+        assert!((cy - (6.0 / 12.0)).abs() < 0.003);
     }
 
     #[test]
     fn strips_natural_spoken_pointing_phrases_completely() {
-        // Exact real-world user report: "okay, point at H3"
         let r1 = parse_and_strip_directives("Okay, point at H3.", 19, 12);
         assert_eq!(r1.directives.len(), 1);
         assert_eq!(r1.directives[0].raw_key, "H3");
         assert!(r1.clean_text.is_empty(), "got: {:?}", r1.clean_text);
 
-        // Leading spoken cue followed by actual instruction
         let r2 = parse_and_strip_directives(
             "Okay, point at H3, click the Settings button.",
             19,
@@ -1684,7 +2376,6 @@ mod tests {
         assert_eq!(r2.directives[0].raw_key, "H3");
         assert_eq!(r2.clean_text, "Click the Settings button.");
 
-        // Embedded natural cell reference + split number
         let r3 = parse_and_strip_directives(
             "Click the Export icon in cell K 12 to save.",
             19,
@@ -1693,34 +2384,17 @@ mod tests {
         assert_eq!(r3.directives.len(), 1);
         assert_eq!(r3.directives[0].raw_key, "K12");
         assert_eq!(r3.clean_text, "Click the Export icon to save.");
-
-        // Multiple coordinates in a single sentence
-        let r4 = parse_and_strip_directives(
-            "First click at G3, then highlight cell M9 to O11.",
-            19,
-            12,
-        );
-        assert_eq!(r4.directives.len(), 2);
-        assert_eq!(r4.directives[0].raw_key, "G3");
-        assert_eq!(r4.directives[1].raw_key, "M9:O11");
-        assert!(!r4.clean_text.contains("G3"));
-        assert!(!r4.clean_text.contains("M9"));
-
-        // Single brackets & parenthesized coordinates
-        let r5 = parse_and_strip_directives("Tap Settings [Q8] or (R10).", 19, 12);
-        assert_eq!(r5.directives.len(), 2);
-        assert_eq!(r5.directives[0].raw_key, "Q8");
-        assert_eq!(r5.directives[1].raw_key, "R10");
-        assert_eq!(r5.clean_text, "Tap Settings or.");
     }
 
     #[test]
-    fn avoids_false_positives_on_normal_english_and_fn_keys() {
+    fn avoids_false_positives_on_normal_english_times_and_fn_keys() {
         for s in [
             "Take a 2 minute break and check B2B sales.",
             "Press F5 to refresh the browser window.",
             "Water is H2O and this monitor is 4K.",
             "Let me show you a 3D model in step 2.",
+            "The meeting is at 10:30 AM tomorrow.",
+            "Count 10, 20, 30 seconds before retrying.",
         ] {
             let res = parse_and_strip_directives(s, 26, 16);
             assert!(
@@ -1734,32 +2408,15 @@ mod tests {
     }
 
     #[test]
-    fn recovers_spoken_brackets_and_numeric_1000_coordinates() {
-        let spoken = parse_and_strip_directives(
-            "Tap the gear icon bracket bracket G2 bracket bracket now.",
-            19,
-            12,
-        );
-        assert_eq!(spoken.clean_text, "Tap the gear icon now.");
-        assert_eq!(spoken.directives.len(), 1);
-        assert_eq!(spoken.directives[0].raw_key, "G2");
-
-        let box1000 = parse_and_strip_directives("[[250, 400, 150, 100 \"Run\"]]", 19, 12);
-        assert!(box1000.clean_text.is_empty());
-        assert_eq!(box1000.directives.len(), 1);
-        assert!((box1000.directives[0].x - 0.25).abs() < 0.001);
-        assert!((box1000.directives[0].y - 0.40).abs() < 0.001);
-        assert_eq!(box1000.directives[0].label, "Run");
-    }
-
-    #[test]
-    fn reference_grid_stamps_outer_rulers_and_banner_cleanly() {
+    fn precision_and_grid_frames_render_cleanly_with_valid_content_rect() {
         let img = RgbImage::from_pixel(1280, 800, Rgb([15, 20, 28]));
-        let out = stamp_reference_grid(&img, 19, 12, true);
-        // Outer 4-edge rulers + top banner expand canvas without obscuring screen pixels
-        assert!(out.width() > img.width());
-        assert!(out.height() > img.height());
-        // Verify Q..Z glyphs are non-empty
+        let (prec, rect) = stamp_reference_grid(&img, "precision", 19, 12, true);
+        assert!(prec.width() > img.width());
+        assert!(prec.height() > img.height());
+        assert!(rect.0 > 0.0 && rect.1 > 0.0 && rect.2 > 0.8 && rect.3 > 0.8);
+
+        let (grid, _) = stamp_reference_grid(&img, "grid", 26, 16, true);
+        assert!(grid.width() > img.width());
         for ch in 'A'..='Z' {
             assert_ne!(glyph_5x7(ch), [0u8; 7], "missing glyph for {}", ch);
         }

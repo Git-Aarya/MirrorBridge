@@ -155,6 +155,10 @@ pub struct CaptionSnapshot {
     pub entries: Vec<CaptionEntry>,
 }
 
+fn default_coord_mode() -> String {
+    "precision".to_string()
+}
+
 fn default_grid_density() -> String {
     "fine".to_string()
 }
@@ -163,14 +167,24 @@ fn default_show_ai_banner() -> bool {
     true
 }
 
+fn default_mute_ai_voice() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PointerSettings {
     pub enabled: bool,
+    #[serde(default = "default_coord_mode")]
+    pub coord_mode: String, // "precision" (0..100 continuous ruler) | "grid" (A..Z alpha grid)
     pub send_grid_to_ai: bool,
     #[serde(default = "default_show_ai_banner")]
     pub show_ai_banner: bool,
     #[serde(default = "default_grid_density")]
     pub grid_density: String, // "standard" | "fine" | "ultra"
+    #[serde(default = "default_mute_ai_voice")]
+    pub mute_ai_voice: bool,
+    #[serde(default)]
+    pub inject_output_device: Option<String>,
     pub filter_captions: bool,
     pub hide_from_capture: bool,
     pub highlight_ttl_ms: u64,
@@ -183,9 +197,12 @@ impl Default for PointerSettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            coord_mode: "precision".to_string(),
             send_grid_to_ai: true,
             show_ai_banner: true,
             grid_density: "fine".to_string(),
+            mute_ai_voice: true,
+            inject_output_device: None,
             filter_captions: true,
             hide_from_capture: true,
             highlight_ttl_ms: 8000,
@@ -217,6 +234,9 @@ pub struct PointerSnapshot {
     pub priming_prompt: String,
     pub mic_injecting: bool,
     pub mic_inject_status: String,
+    pub active_injection_route: String,
+    pub active_injection_note: String,
+    pub ai_voice_muted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -288,6 +308,10 @@ pub struct BridgeState {
     pub pointer_highlights: RwLock<Vec<PointerHighlight>>,
     pub pointer_seq: AtomicU64,
     pub pointer_frame_rev: AtomicU64,
+    pub last_frame_content_rect: RwLock<(f32, f32, f32, f32)>,
+    pub pointer_mute_applied: AtomicBool,
+    pub pointer_prev_bt_muted: AtomicBool,
+    pub pointer_prev_headset_enabled: AtomicBool,
     pub mic_injecting: AtomicBool,
     pub mic_inject_status: RwLock<String>,
 
@@ -295,6 +319,7 @@ pub struct BridgeState {
     pub video_tx: broadcast::Sender<Arc<Vec<u8>>>,
     pub pc_mic_tx: broadcast::Sender<Arc<Vec<u8>>>,
     pub direct_mic_tx: broadcast::Sender<Arc<Vec<i16>>>,
+    pub direct_text_tx: broadcast::Sender<String>,
     pub control_tx: broadcast::Sender<String>,
 
     // Incoming Phone AI / Direct Live voice ring buffer (16 kHz mono i16) -> PC headset
@@ -345,6 +370,7 @@ impl BridgeState {
         let (video_tx, _) = broadcast::channel(16);
         let (pc_mic_tx, _) = broadcast::channel(64);
         let (direct_mic_tx, _) = broadcast::channel(64);
+        let (direct_text_tx, _) = broadcast::channel(8);
         let (control_tx, _) = broadcast::channel(32);
 
         let state = Arc::new(Self {
@@ -372,11 +398,16 @@ impl BridgeState {
             pointer_highlights: RwLock::new(Vec::new()),
             pointer_seq: AtomicU64::new(1),
             pointer_frame_rev: AtomicU64::new(0),
+            last_frame_content_rect: RwLock::new((0.0, 0.0, 1.0, 1.0)),
+            pointer_mute_applied: AtomicBool::new(false),
+            pointer_prev_bt_muted: AtomicBool::new(false),
+            pointer_prev_headset_enabled: AtomicBool::new(true),
             mic_injecting: AtomicBool::new(false),
             mic_inject_status: RwLock::new(String::new()),
             video_tx,
             pc_mic_tx,
             direct_mic_tx,
+            direct_text_tx,
             control_tx,
             phone_audio_ring: Mutex::new(VecDeque::with_capacity(4096)),
             ambient_noise_floor_bits: AtomicU64::new(0.015f32.to_bits() as u64),
@@ -585,7 +616,11 @@ impl BridgeState {
             return;
         }
 
-        if list.len() >= 4 {
+        // Replace highlights from older turns (> 2.2s old) so each new AI instruction stays crisp
+        // and uncluttered, while keeping multi-target pointers spoken in the same sentence together.
+        list.retain(|h| now.saturating_sub(h.created_at_ms) <= 2200);
+
+        if list.len() >= 3 {
             list.remove(0);
         }
         let id = self.pointer_seq.fetch_add(1, Ordering::Relaxed);
@@ -596,13 +631,52 @@ impl BridgeState {
         self.pointer_highlights.write().clear();
     }
 
+    pub fn resolve_injection_route(&self) -> (String, String) {
+        if self.direct_live.read().active {
+            return (
+                "direct-live".to_string(),
+                "Direct Live active — injects silently as a native Gemini/OpenAI session message.".to_string(),
+            );
+        }
+        let lsposed = self
+            .connected_client
+            .read()
+            .as_ref()
+            .map(|c| c.status.lsposed_connected)
+            .unwrap_or(false);
+        if lsposed {
+            return (
+                "lsposed-mic".to_string(),
+                "Rooted LSPosed mic hook active — injects silently directly into AI AudioRecord.".to_string(),
+            );
+        }
+        let speaker_opt = self.pointer_settings.read().inject_output_device.clone();
+        if let Some(speaker) = speaker_opt.filter(|s| !s.trim().is_empty()) {
+            return (
+                "pc-speaker".to_string(),
+                format!(
+                    "Speaks priming audio through '{}' so your phone's mic hears it (your headphones stay quiet).",
+                    speaker
+                ),
+            );
+        }
+        (
+            "unrooted-blocked".to_string(),
+            "Unrooted Android/iOS blocks software mic injection — select your Laptop Speakers below so phone mic hears it, OR paste Gem Prompt once (100% silent).".to_string(),
+        )
+    }
+
     pub fn pointer_snapshot(&self) -> PointerSnapshot {
         let now = now_ms();
         let settings = self.pointer_settings.read().clone();
         let mut highlights = self.pointer_highlights.write();
         highlights.retain(|h| h.expires_at_ms > now);
+        let (route, note) = self.resolve_injection_route();
+        let ai_voice_muted = self.pointer_mute_applied.load(Ordering::Relaxed)
+            || !self.config.read().phone_to_pc_enabled;
         PointerSnapshot {
             priming_prompt: crate::pointer::build_priming_prompt(
+                &settings.coord_mode,
                 settings.grid_cols,
                 settings.grid_rows,
             ),
@@ -610,6 +684,9 @@ impl BridgeState {
             highlights: highlights.clone(),
             mic_injecting: self.mic_injecting.load(Ordering::Relaxed),
             mic_inject_status: self.mic_inject_status.read().clone(),
+            active_injection_route: route,
+            active_injection_note: note,
+            ai_voice_muted,
         }
     }
 
@@ -771,11 +848,15 @@ impl BridgeState {
             pointer_mode_enabled: self.pointer_settings.read().enabled,
             pointer_grid_label: {
                 let p = self.pointer_settings.read();
-                format!(
-                    "A–{} × 1–{}",
-                    crate::pointer::col_letter(p.grid_cols.saturating_sub(1)),
-                    p.grid_rows
-                )
+                if p.coord_mode == "precision" {
+                    "0–100 Precision Ruler".to_string()
+                } else {
+                    format!(
+                        "A–{} × 1–{}",
+                        crate::pointer::col_letter(p.grid_cols.saturating_sub(1)),
+                        p.grid_rows
+                    )
+                }
             },
             mic_injecting: self.mic_injecting.load(Ordering::Relaxed),
             mic_inject_status: self.mic_inject_status.read().clone(),

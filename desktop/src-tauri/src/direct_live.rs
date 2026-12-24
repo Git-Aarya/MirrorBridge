@@ -216,6 +216,7 @@ async fn run_gemini_live(
         .map_err(|e| format!("Failed sending Gemini setup: {}", e))?;
 
     let mut mic_rx = state.direct_mic_tx.subscribe();
+    let mut text_rx = state.direct_text_tx.subscribe();
     let mut frame_tick = tokio::time::interval(Duration::from_millis((1000.0 / fps) as u64));
 
     loop {
@@ -223,6 +224,20 @@ async fn run_gemini_live(
             _ = &mut cancel_rx => {
                 let _ = ws_write.close().await;
                 return Ok(());
+            }
+            txt_res = text_rx.recv() => {
+                if let Ok(prompt_text) = txt_res {
+                    let msg = serde_json::json!({
+                        "clientContent": {
+                            "turns": [{
+                                "role": "user",
+                                "parts": [{ "text": prompt_text }]
+                            }],
+                            "turnComplete": true
+                        }
+                    });
+                    let _ = ws_write.send(Message::Text(msg.to_string())).await;
+                }
             }
             mic_res = mic_rx.recv() => {
                 if let Ok(samples) = mic_res {
@@ -300,16 +315,24 @@ fn handle_gemini_server_json(state: &BridgeState, txt: &str) -> Option<String> {
             let name = call.get("name").and_then(|v| v.as_str()).unwrap_or("");
             if name == "highlight_screen" {
                 if let Some(args) = call.get("args") {
-                    let x = (args.get("x").and_then(|v| v.as_f64()).unwrap_or(500.0) as f32 / 1000.0)
-                        .clamp(0.0, 0.96);
-                    let y = (args.get("y").and_then(|v| v.as_f64()).unwrap_or(500.0) as f32 / 1000.0)
-                        .clamp(0.0, 0.96);
-                    let w = (args.get("width").and_then(|v| v.as_f64()).unwrap_or(110.0) as f32
+                    let raw_x = (args.get("x").and_then(|v| v.as_f64()).unwrap_or(500.0) as f32 / 1000.0)
+                        .clamp(0.0, 1.0);
+                    let raw_y = (args.get("y").and_then(|v| v.as_f64()).unwrap_or(500.0) as f32 / 1000.0)
+                        .clamp(0.0, 1.0);
+                    let raw_w = (args.get("width").and_then(|v| v.as_f64()).unwrap_or(60.0) as f32
                         / 1000.0)
-                        .clamp(0.04, 1.0 - x);
-                    let h = (args.get("height").and_then(|v| v.as_f64()).unwrap_or(90.0) as f32
+                        .clamp(0.02, 1.0);
+                    let raw_h = (args.get("height").and_then(|v| v.as_f64()).unwrap_or(60.0) as f32
                         / 1000.0)
-                        .clamp(0.04, 1.0 - y);
+                        .clamp(0.02, 1.0);
+
+                    // Un-project from padded ruler/banner JPEG space back into exact 0..1 monitor space
+                    let (cx0, cy0, cw, ch) = *state.last_frame_content_rect.read();
+                    let x = ((raw_x - cx0) / cw.max(0.1)).clamp(0.0, 0.96);
+                    let y = ((raw_y - cy0) / ch.max(0.1)).clamp(0.0, 0.96);
+                    let w = (raw_w / cw.max(0.1)).clamp(0.04, 1.0 - x);
+                    let h = (raw_h / ch.max(0.1)).clamp(0.04, 1.0 - y);
+
                     let label = args
                         .get("label")
                         .and_then(|v| v.as_str())
@@ -421,12 +444,27 @@ async fn run_openai_realtime(
         .map_err(|e| format!("Failed OpenAI session.update: {}", e))?;
 
     let mut mic_rx = state.direct_mic_tx.subscribe();
+    let mut text_rx = state.direct_text_tx.subscribe();
 
     loop {
         tokio::select! {
             _ = &mut cancel_rx => {
                 let _ = ws_write.close().await;
                 return Ok(());
+            }
+            txt_res = text_rx.recv() => {
+                if let Ok(prompt_text) = txt_res {
+                    let item = serde_json::json!({
+                        "type": "conversation.item.create",
+                        "item": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [{ "type": "input_text", "text": prompt_text }]
+                        }
+                    });
+                    let _ = ws_write.send(Message::Text(item.to_string())).await;
+                    let _ = ws_write.send(Message::Text(serde_json::json!({ "type": "response.create" }).to_string())).await;
+                }
             }
             mic_res = mic_rx.recv() => {
                 if let Ok(samples) = mic_res {

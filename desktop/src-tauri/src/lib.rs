@@ -200,6 +200,73 @@ fn get_pointer_snapshot(app: State<'_, ManagedApp>) -> PointerSnapshot {
     app.bridge.pointer_snapshot()
 }
 
+async fn sync_pointer_voice_mute(
+    bridge: Arc<BridgeState>,
+    bluetooth: Arc<BluetoothSinkManager>,
+) {
+    let want_mute = {
+        let ps = bridge.pointer_settings.read();
+        ps.enabled && ps.mute_ai_voice
+    };
+    let already_applied = bridge
+        .pointer_mute_applied
+        .load(std::sync::atomic::Ordering::Relaxed);
+
+    if want_mute && !already_applied {
+        let prev_bt_muted = bluetooth.is_muted();
+        let prev_headset = bridge.config.read().phone_to_pc_enabled;
+        bridge
+            .pointer_prev_bt_muted
+            .store(prev_bt_muted, std::sync::atomic::Ordering::Relaxed);
+        bridge
+            .pointer_prev_headset_enabled
+            .store(prev_headset, std::sync::atomic::Ordering::Relaxed);
+        bridge
+            .pointer_mute_applied
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+
+        bridge.config.write().phone_to_pc_enabled = false;
+        bridge.broadcast_config();
+
+        let bt = bluetooth.clone();
+        let b = bridge.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            bt.set_muted(&b, true);
+        })
+        .await;
+        bridge.push_log(
+            "info",
+            "pointer",
+            "Pointer Mode muted AI voice (Windows BT Audio Sink + Headset Return muted)",
+        );
+    } else if !want_mute && already_applied {
+        let prev_bt_muted = bridge
+            .pointer_prev_bt_muted
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let prev_headset = bridge
+            .pointer_prev_headset_enabled
+            .load(std::sync::atomic::Ordering::Relaxed);
+        bridge
+            .pointer_mute_applied
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+
+        bridge.config.write().phone_to_pc_enabled = prev_headset;
+        bridge.broadcast_config();
+
+        let bt = bluetooth.clone();
+        let b = bridge.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            bt.set_muted(&b, prev_bt_muted);
+        })
+        .await;
+        bridge.push_log(
+            "info",
+            "pointer",
+            "Restored previous AI voice audio state",
+        );
+    }
+}
+
 #[tauri::command]
 async fn set_pointer_enabled(
     app_handle: AppHandle,
@@ -207,7 +274,9 @@ async fn set_pointer_enabled(
     enabled: bool,
 ) -> Result<PointerSettings, String> {
     app.bridge.pointer_settings.write().enabled = enabled;
-    sync_pointer_overlay(&app_handle, &app.bridge)
+    let res = sync_pointer_overlay(&app_handle, &app.bridge)?;
+    sync_pointer_voice_mute(app.bridge.clone(), app.bluetooth.clone()).await;
+    Ok(res)
 }
 
 #[tauri::command]
@@ -217,7 +286,9 @@ async fn update_pointer_settings(
     settings: PointerSettings,
 ) -> Result<PointerSettings, String> {
     *app.bridge.pointer_settings.write() = settings;
-    sync_pointer_overlay(&app_handle, &app.bridge)
+    let res = sync_pointer_overlay(&app_handle, &app.bridge)?;
+    sync_pointer_voice_mute(app.bridge.clone(), app.bluetooth.clone()).await;
+    Ok(res)
 }
 
 #[tauri::command]

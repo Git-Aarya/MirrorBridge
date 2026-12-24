@@ -42,9 +42,12 @@ export interface CaptionSnapshot {
 
 export interface PointerSettings {
   enabled: boolean;
+  coord_mode: "precision" | "grid" | string;
   send_grid_to_ai: boolean;
   show_ai_banner: boolean;
   grid_density: "standard" | "fine" | "ultra" | string;
+  mute_ai_voice: boolean;
+  inject_output_device: string | null;
   filter_captions: boolean;
   hide_from_capture: boolean;
   highlight_ttl_ms: number;
@@ -72,6 +75,9 @@ export interface PointerSnapshot {
   priming_prompt: string;
   mic_injecting: boolean;
   mic_inject_status: string;
+  active_injection_route: string;
+  active_injection_note: string;
+  ai_voice_muted: boolean;
 }
 
 export interface ClientCapabilities {

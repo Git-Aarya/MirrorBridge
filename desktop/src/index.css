@@ -877,15 +877,12 @@ body.overlay-mode #root {
 
 .pointer-ring-core {
   position: relative;
-  width: min(92%, 78px);
-  height: min(92%, 78px);
-  min-width: 44px;
-  min-height: 44px;
-  aspect-ratio: 1;
+  width: 56px;
+  height: 56px;
   border-radius: 999px;
-  border: 3px solid #22d3ee;
-  background: radial-gradient(circle, rgba(34, 211, 238, 0.16) 0%, rgba(34, 211, 238, 0.02) 70%);
-  box-shadow: 0 0 26px rgba(34, 211, 238, 0.55), inset 0 0 14px rgba(34, 211, 238, 0.25);
+  border: 2.5px solid #22d3ee;
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.20) 0%, rgba(34, 211, 238, 0.02) 72%);
+  box-shadow: 0 0 24px rgba(34, 211, 238, 0.58), inset 0 0 12px rgba(34, 211, 238, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;

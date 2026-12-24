@@ -57,9 +57,12 @@ let previewCaptions: CaptionOverlaySettings = {
 };
 let previewPointer: PointerSettings = {
   enabled: false,
+  coord_mode: "precision",
   send_grid_to_ai: true,
   show_ai_banner: true,
   grid_density: "fine",
+  mute_ai_voice: true,
+  inject_output_device: null,
   filter_captions: true,
   hide_from_capture: true,
   highlight_ttl_ms: 8000,
@@ -94,7 +97,7 @@ function mockTelemetry(): TelemetrySnapshot {
     bt_echo_guard_active: false,
     caption_overlay_visible: previewCaptions.visible,
     pointer_mode_enabled: previewPointer.enabled,
-    pointer_grid_label: "A–S × 1–12",
+    pointer_grid_label: "0–100 Precision Ruler",
     mic_injecting: false,
     mic_inject_status: "",
     jitter_buffer_ms: 28.4,
@@ -240,9 +243,13 @@ export const bridgeApi = {
         settings: { ...previewPointer },
         highlights: [],
         priming_prompt:
-          "Pointer mode is active. My screen has a faint reference grid labeled A through J across the top and 1 through 6 down the left side.",
+          "MirrorBridge Precision Pointer is active. My screen has 0-to-100 coordinate rulers along all four edges.",
         mic_injecting: false,
         mic_inject_status: "",
+        active_injection_route: "unrooted-blocked",
+        active_injection_note:
+          "Unrooted phone blocks software mic injection — select Laptop Speakers or copy Gem Prompt.",
+        ai_voice_muted: false,
       };
     }
     return invoke<PointerSnapshot>("get_pointer_snapshot");

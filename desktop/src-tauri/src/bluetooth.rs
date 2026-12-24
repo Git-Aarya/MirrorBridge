@@ -418,6 +418,10 @@ mod platform {
             }
         }
 
+        pub fn is_muted(&self) -> bool {
+            self.muted.load(Ordering::Relaxed)
+        }
+
         pub fn list_status(&self) -> BluetoothSinkStatus {
             BluetoothSinkStatus {
                 supported: false,
