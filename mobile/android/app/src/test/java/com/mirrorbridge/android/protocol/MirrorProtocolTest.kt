@@ -1,5 +1,6 @@
 package com.mirrorbridge.android.protocol
 
+import com.mirrorbridge.android.captions.CaptionTextExtractor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -311,5 +312,46 @@ class MirrorProtocolTest {
         assertEquals(12, obj["fps"]!!.jsonPrimitive.int)
         assertEquals(1920, obj["max_width"]!!.jsonPrimitive.int)
         assertEquals(cfg, MirrorProtocol.decodeControl(rawCfg))
+    }
+
+    @Test
+    fun jsonControl_roundTripCaption() {
+        val msg = ControlMessage.Caption(
+            speaker = "ai",
+            text = "Try checking line 42 in your build script.",
+            isFinal = false
+        )
+        val encoded = MirrorProtocol.encodeControl(msg)
+        val obj = Json.parseToJsonElement(encoded).jsonObject
+        assertEquals("caption", obj["type"]!!.jsonPrimitive.content)
+        assertEquals("ai", obj["speaker"]!!.jsonPrimitive.content)
+        assertEquals(false, obj["is_final"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals(msg, MirrorProtocol.decodeControl(encoded))
+    }
+
+    @Test
+    fun captionExtractor_filtersUiChromeAndExtractsLiveSentence() {
+        val rawNodes = listOf(
+            "Gemini Live",
+            "Share screen",
+            "Mute",
+            "End",
+            "11:45 AM",
+            "Here is how you can fix that layout overflow in your CSS grid."
+        )
+        val best = CaptionTextExtractor.extractBestCaption(rawNodes)
+        assertEquals("Here is how you can fix that layout overflow in your CSS grid.", best)
+        assertTrue(
+            CaptionTextExtractor.isStreamingContinuation(
+                "Here is how you can fix",
+                "Here is how you can fix that layout overflow in your CSS grid."
+            )
+        )
+        assertFalse(
+            CaptionTextExtractor.isStreamingContinuation(
+                "First complete answer.",
+                "Now let's look at the second file."
+            )
+        )
     }
 }

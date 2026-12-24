@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Rational
 import android.view.WindowManager
 import android.widget.Toast
@@ -30,6 +31,7 @@ import com.mirrorbridge.android.MirrorBridgeApp
 import com.mirrorbridge.android.audio.AudioIsolationMode
 import com.mirrorbridge.android.audio.BridgeAudioService
 import com.mirrorbridge.android.audio.PcMicAudioRouting
+import com.mirrorbridge.android.captions.LiveCaptionAccessibilityService
 import com.mirrorbridge.android.network.ConnectionState
 import com.mirrorbridge.android.protocol.MirrorProtocol
 import com.mirrorbridge.android.protocol.ParsedQrEndpoint
@@ -50,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var targetApp by mutableStateOf("gemini")
     private var isFullscreen by mutableStateOf(false)
     private var isInPipMode by mutableStateOf(false)
+    private var captionAccessibilityEnabled by mutableStateOf(false)
 
     private val audioPermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -106,6 +109,7 @@ class MainActivity : ComponentActivity() {
                 val isDiscovering by app.bridgeClient.isDiscovering.collectAsStateWithLifecycle()
                 val audioState by BridgeAudioService.state.collectAsStateWithLifecycle()
                 val ipcState by app.localIpcServer.state.collectAsStateWithLifecycle()
+                val captionRelayState by LiveCaptionAccessibilityService.state.collectAsStateWithLifecycle()
 
                 val keepAwake = isFullscreen || connectionState is ConnectionState.Connected
                 LaunchedEffect(keepAwake) {
@@ -125,6 +129,8 @@ class MainActivity : ComponentActivity() {
                     isDiscovering = isDiscovering,
                     audioState = audioState,
                     ipcState = ipcState,
+                    captionRelayState = captionRelayState,
+                    captionAccessibilityEnabled = captionAccessibilityEnabled,
                     hostInput = hostInput,
                     portInput = portInput,
                     pinInput = pinInput,
@@ -191,6 +197,17 @@ class MainActivity : ComponentActivity() {
                         targetApp = appId
                         savePrefs()
                         app.bridgeClient.updateClientStatus { it.copy(targetApp = appId) }
+                    },
+                    onOpenAccessibilitySettings = {
+                        runCatching {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }.onFailure {
+                            Toast.makeText(
+                                this,
+                                "Open Settings → Accessibility → Installed apps → MirrorBridge Live AI Text Sync",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 )
             }
@@ -199,7 +216,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        captionAccessibilityEnabled = LiveCaptionAccessibilityService.isEnabledInSettings(this)
         app.bridgeClient.startLanDiscovery()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        captionAccessibilityEnabled = LiveCaptionAccessibilityService.isEnabledInSettings(this)
     }
 
     override fun onStop() {

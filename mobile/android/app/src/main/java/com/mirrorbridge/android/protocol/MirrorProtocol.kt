@@ -208,6 +208,7 @@ object MirrorProtocol {
             "config" -> json.decodeFromJsonElement(ControlMessage.Config.serializer(), obj)
             "shutter" -> json.decodeFromJsonElement(ControlMessage.Shutter.serializer(), obj)
             "client_status" -> json.decodeFromJsonElement(ControlMessage.ClientStatus.serializer(), obj)
+            "caption" -> json.decodeFromJsonElement(ControlMessage.Caption.serializer(), obj)
             else -> ControlMessage.Unknown(rawType = type, rawJson = rawJson)
         }
     }
@@ -471,6 +472,14 @@ sealed interface ControlMessage {
         @SerialName("lsposed_connected") val lsposedConnected: Boolean = false,
         @SerialName("pip_active") val pipActive: Boolean = false,
         @SerialName("target_app") val targetApp: String = "gemini"
+    ) : ControlMessage
+
+    @Serializable
+    @SerialName("caption")
+    data class Caption(
+        val speaker: String = "ai",
+        val text: String,
+        @SerialName("is_final") val isFinal: Boolean = true
     ) : ControlMessage
 
     @Serializable

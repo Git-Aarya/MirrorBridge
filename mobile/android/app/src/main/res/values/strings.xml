@@ -3,4 +3,6 @@
     <string name="app_name">MirrorBridge</string>
     <string name="notification_channel_name">MirrorBridge Audio &amp; Link</string>
     <string name="notification_channel_desc">Persistent low-latency PC screen &amp; YouTube-isolated AI audio bridge.</string>
+    <string name="accessibility_caption_service_label">MirrorBridge Live AI Text Sync</string>
+    <string name="accessibility_caption_service_desc">Reads exact live captions from Gemini Live, ChatGPT, and Android Live Caption (zero STT) to display on your PC floating overlay. Never accesses passwords or other apps.</string>
 </resources>

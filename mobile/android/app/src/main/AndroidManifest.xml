@@ -57,6 +57,19 @@
             android:name=".audio.BridgeAudioService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|mediaPlayback|microphone" />
+
+        <service
+            android:name=".captions.LiveCaptionAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_caption_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/live_caption_accessibility_config" />
+        </service>
     </application>
 
 </manifest>

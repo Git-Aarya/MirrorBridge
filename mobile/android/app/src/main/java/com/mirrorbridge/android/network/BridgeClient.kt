@@ -314,6 +314,22 @@ class BridgeClient(
         return ws.send(payload)
     }
 
+    fun sendCaption(
+        text: String,
+        speaker: String = "ai",
+        isFinal: Boolean = false
+    ): Boolean {
+        if (text.isBlank()) return false
+        if (_connectionState.value !is ConnectionState.Connected) return false
+        return sendControlMessage(
+            ControlMessage.Caption(
+                speaker = speaker,
+                text = text,
+                isFinal = isFinal
+            )
+        )
+    }
+
     // -------------------------------------------------------------------------
     // Android NsdManager mDNS Discovery (`_mirrorbridge._tcp.`)
     // -------------------------------------------------------------------------
@@ -567,6 +583,8 @@ class BridgeClient(
                     val rtt = (System.currentTimeMillis() - msg.tsMs).coerceAtLeast(0L)
                     _stats.value = _stats.value.copy(rttMs = rtt)
                 }
+
+                is ControlMessage.Caption -> Unit
 
                 is ControlMessage.Config -> {
                     val cfg = msg.toStreamConfig()

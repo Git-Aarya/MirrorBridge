@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import com.mirrorbridge.android.audio.AudioBridgeState
 import com.mirrorbridge.android.audio.AudioIsolationMode
 import com.mirrorbridge.android.audio.PcMicAudioRouting
+import com.mirrorbridge.android.captions.LiveCaptionRelayState
 import com.mirrorbridge.android.ipc.IpcServerState
 import com.mirrorbridge.android.network.ConnectionState
 import com.mirrorbridge.android.network.DiscoveredDesktop
@@ -123,6 +124,8 @@ fun MirrorBridgeScreen(
     isDiscovering: Boolean,
     audioState: AudioBridgeState,
     ipcState: IpcServerState,
+    captionRelayState: LiveCaptionRelayState,
+    captionAccessibilityEnabled: Boolean,
     hostInput: String,
     portInput: String,
     pinInput: String,
@@ -145,7 +148,8 @@ fun MirrorBridgeScreen(
     onToggleAudioMute: () -> Unit,
     onSelectIsolationMode: (AudioIsolationMode) -> Unit,
     onUpdatePcMicPlayback: (Boolean, PcMicAudioRouting) -> Unit,
-    onSelectTargetApp: (String) -> Unit
+    onSelectTargetApp: (String) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit
 ) {
     var aspectFill by rememberSaveable { mutableStateOf(false) }
 
@@ -252,6 +256,13 @@ fun MirrorBridgeScreen(
                 onSelectIsolationMode = onSelectIsolationMode,
                 onUpdatePcMicPlayback = onUpdatePcMicPlayback,
                 onSelectTargetApp = onSelectTargetApp
+            )
+
+            // 4b. Zero-STT Live AI Text Sync -> PC Floating Overlay
+            LiveCaptionRelayCard(
+                relayState = captionRelayState,
+                enabledInSettings = captionAccessibilityEnabled,
+                onOpenAccessibilitySettings = onOpenAccessibilitySettings
             )
 
             // 5. Concise Pairing Guide for Gemini Live / ChatGPT
@@ -1656,6 +1667,99 @@ private fun AudioMeterBar(
                 .height(5.dp)
                 .clip(RoundedCornerShape(3.dp))
         )
+    }
+}
+
+@Composable
+private fun LiveCaptionRelayCard(
+    relayState: LiveCaptionRelayState,
+    enabledInSettings: Boolean,
+    onOpenAccessibilitySettings: () -> Unit
+) {
+    val active = relayState.serviceConnected || enabledInSettings
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = StudioColors.SurfaceCard,
+        border = BorderStroke(
+            1.dp,
+            if (active) StudioColors.CyanPrimary.copy(alpha = 0.45f) else StudioColors.BorderHairline
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "LIVE AI TEXT → PC OVERLAY",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = StudioColors.CyanBright,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                )
+                Text(
+                    text = if (active) "ZERO-STT ACTIVE (${relayState.sentCount})" else "OFF",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = if (active) StudioColors.EmeraldLive else StudioColors.TextMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+            }
+
+            Text(
+                text = "Reads exact live captions directly from Gemini Live, ChatGPT, or Android Live Caption (no speech-to-text) and mirrors them onto your minimal PC overlay.",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = StudioColors.TextSecondary,
+                    lineHeight = 17.sp
+                )
+            )
+
+            if (relayState.lastCaption.isNotBlank()) {
+                Text(
+                    text = "“${relayState.lastCaption}”",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = StudioColors.TextPrimary,
+                        fontFamily = FontFamily.SansSerif
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(StudioColors.SurfaceInput)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenAccessibilitySettings,
+                border = BorderStroke(
+                    1.dp,
+                    if (active) StudioColors.EmeraldLive.copy(alpha = 0.5f) else StudioColors.CyanPrimary
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (active) {
+                        "Live Text Sync Enabled — Open Accessibility Settings"
+                    } else {
+                        "Enable Live AI Text Sync (Accessibility)"
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = if (active) StudioColors.EmeraldLive else StudioColors.CyanBright,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+            }
+        }
     }
 }
 
