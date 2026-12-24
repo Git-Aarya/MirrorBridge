@@ -1,0 +1,32 @@
+# Rust / Tauri
+target/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# Node / Frontend
+node_modules/
+desktop/node_modules/
+desktop/dist/
+
+# Android / Gradle
+.gradle/
+**/build/
+**/local.properties
+**/*.apk
+**/*.aab
+**/*.keystore
+**/*.jks
+.idea/
+
+# iOS / Xcode
+mobile/ios/.build/
+mobile/ios/*.xcodeproj/
+mobile/ios/DerivedData/
+*.xcworkspace
+*.xcuserstate
+
+# OS / Misc
+.DS_Store
+Thumbs.db
+*.log
+.env
