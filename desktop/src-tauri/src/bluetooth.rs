@@ -126,6 +126,20 @@ mod platform {
             if status == AudioPlaybackConnectionOpenResultStatus::Success {
                 *self.active.lock() =
                     Some((device_id.to_string(), device_name.to_string(), conn));
+                state
+                    .bt_echo_guard_active
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                {
+                    let mut cfg = state.config.write();
+                    if cfg.mic_noise_gate < crate::state::DEFAULT_NOISE_GATE {
+                        cfg.mic_noise_gate = crate::state::DEFAULT_NOISE_GATE;
+                        state.push_log(
+                            "info",
+                            "bluetooth",
+                            "BT Audio Guard: raised PC mic noise gate to 120 to prevent voice breakdown",
+                        );
+                    }
+                }
                 let msg = format!(
                     "Windows Bluetooth A2DP Sink connected to {} — phone audio now routes to PC headset",
                     device_name
@@ -142,6 +156,9 @@ mod platform {
         }
 
         pub fn disconnect(&self, state: &Arc<BridgeState>) {
+            state
+                .bt_echo_guard_active
+                .store(false, std::sync::atomic::Ordering::Relaxed);
             if let Some((_, name, conn)) = self.active.lock().take() {
                 let _ = conn.Close();
                 state.push_log(

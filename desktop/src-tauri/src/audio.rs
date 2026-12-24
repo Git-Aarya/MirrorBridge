@@ -1,5 +1,5 @@
 use crate::protocol::{encode_binary_frame, now_ms, MSG_AUDIO_PC_MIC, TARGET_AUDIO_SAMPLE_RATE};
-use crate::state::BridgeState;
+use crate::state::{BridgeState, DEFAULT_NOISE_GATE};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,9 @@ use std::sync::Arc;
 use std::thread;
 
 const CHUNK_SAMPLES_16K: usize = 320; // 20 ms @ 16 kHz mono
+const GATE_HOLD_FRAMES: u32 = 14; // 280 ms hold prevents mid-word chopping
+const GATE_RELEASE_FRAMES: u32 = 3; // 60 ms smooth fade-out tail
+const JITTER_PREFILL_SAMPLES: usize = 640; // 40 ms pre-fill after silence prevents crackles
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioDeviceInfo {
@@ -27,6 +30,98 @@ pub struct AudioDevicesResponse {
 pub enum AudioCommand {
     Reconfigure,
     Stop,
+}
+
+/// Smooth hysteresis + auto-calibrating noise gate preventing voice breakup and BT echo chatter.
+pub struct AdaptiveNoiseGate {
+    ambient_floor: f32,
+    hold_remaining: u32,
+    release_remaining: u32,
+    calibrating: bool,
+    cal_peak_rms: f32,
+}
+
+impl AdaptiveNoiseGate {
+    pub fn new() -> Self {
+        Self {
+            ambient_floor: 0.015,
+            hold_remaining: 0,
+            release_remaining: 0,
+            calibrating: false,
+            cal_peak_rms: 0.0,
+        }
+    }
+
+    /// Evaluates one 20ms audio frame. Returns `(gain_multiplier, is_open, effective_threshold, calibrated_gate_opt)`.
+    pub fn step(
+        &mut self,
+        rms: f32,
+        user_gate: f32,
+        auto_enabled: bool,
+        bt_guard_active: bool,
+        calibrating_now: bool,
+    ) -> (f32, bool, f32, Option<f32>) {
+        // Handle 2-second ambient noise floor calibration window
+        let mut calibrated_result = None;
+        if calibrating_now {
+            if !self.calibrating {
+                self.calibrating = true;
+                self.cal_peak_rms = rms;
+            } else {
+                self.cal_peak_rms = self.cal_peak_rms.max(rms);
+            }
+        } else if self.calibrating {
+            self.calibrating = false;
+            self.ambient_floor = self.cal_peak_rms.clamp(0.005, 0.16);
+            let recommended = (self.cal_peak_rms * 2.1 + 0.025).clamp(0.04, 0.20);
+            calibrated_result = Some(recommended);
+        }
+
+        // Compute adaptive threshold (keeps Bluetooth sink stable and adapts to room hiss)
+        let mut effective_open = user_gate;
+        if auto_enabled {
+            let adaptive_floor = (self.ambient_floor * 2.25 + 0.024).clamp(0.03, 0.18);
+            effective_open = effective_open.max(adaptive_floor);
+        }
+        if bt_guard_active {
+            // Prevents Bluetooth A2DP/HFP acoustic feedback & packet breakdown
+            effective_open = effective_open.max(DEFAULT_NOISE_GATE);
+        }
+        // Hysteresis close threshold sits 22% below open threshold so speech never chatters
+        let effective_close = (effective_open * 0.78).max(0.004);
+
+        let currently_open = self.hold_remaining > 0;
+        let speech_detected = if currently_open {
+            rms >= effective_close
+        } else {
+            rms >= effective_open
+        };
+
+        let env_gain = if speech_detected {
+            self.hold_remaining = GATE_HOLD_FRAMES;
+            self.release_remaining = GATE_RELEASE_FRAMES;
+            1.0
+        } else if self.hold_remaining > 0 {
+            self.hold_remaining -= 1;
+            1.0
+        } else if self.release_remaining > 0 {
+            let g = self.release_remaining as f32 / (GATE_RELEASE_FRAMES as f32 + 1.0);
+            self.release_remaining -= 1;
+            g
+        } else {
+            // Quiet frame: smoothly track ambient noise floor EMA
+            if rms < effective_open * 0.95 {
+                self.ambient_floor = self.ambient_floor * 0.96 + rms * 0.04;
+            }
+            0.0
+        };
+
+        (env_gain, env_gain > 0.0, effective_open, calibrated_result)
+    }
+
+    pub fn ambient_floor(&self) -> f32 {
+        self.ambient_floor
+    }
 }
 
 pub struct AudioController {
@@ -270,6 +365,7 @@ fn process_mic_f32(
     channels: usize,
     src_rate: u32,
     pending_16k: &mut Vec<f32>,
+    gate: &mut AdaptiveNoiseGate,
     state: &BridgeState,
 ) {
     downsample_to_16k_mono(interleaved, channels, src_rate, pending_16k);
@@ -279,15 +375,44 @@ fn process_mic_f32(
         state.set_mic_rms(rms);
 
         let cfg = state.config.read().clone();
+        let bt_guard = state.bt_echo_guard_active.load(Ordering::Relaxed);
+        let cal_now = state.calibration_until_ms.load(Ordering::Relaxed) > now_ms();
+
+        let (env_gain, is_open, effective_gate, calibrated_opt) = gate.step(
+            rms,
+            cfg.mic_noise_gate,
+            cfg.auto_noise_gate,
+            bt_guard,
+            cal_now,
+        );
+
+        state.set_ambient_floor(gate.ambient_floor());
+        state.set_effective_gate(effective_gate);
+        state.gate_open.store(is_open, Ordering::Relaxed);
+
+        if let Some(recommended) = calibrated_opt {
+            state.config.write().mic_noise_gate = recommended;
+            state.push_log(
+                "info",
+                "audio",
+                format!(
+                    "Noise gate calibrated to {} (ambient floor {})",
+                    (recommended * 1000.0).round() as u32,
+                    (gate.ambient_floor() * 1000.0).round() as u32
+                ),
+            );
+        }
+
         let ptt_allows = !cfg.ptt_mode || cfg.ptt_pressed;
         let active = state.streaming_active.load(Ordering::Relaxed)
             && cfg.mic_to_phone_enabled
             && !cfg.mic_muted
             && ptt_allows
-            && rms >= cfg.mic_noise_gate;
+            && !cal_now
+            && is_open;
 
         if active {
-            let (pcm_bytes, pcm_i16) = f32_to_pcm16_le(&chunk, cfg.mic_gain);
+            let (pcm_bytes, pcm_i16) = f32_to_pcm16_le(&chunk, cfg.mic_gain * env_gain);
             let ts = now_ms();
             let frame = Arc::new(encode_binary_frame(MSG_AUDIO_PC_MIC, ts, &pcm_bytes));
             let _ = state.pc_mic_tx.send(frame);
@@ -314,12 +439,14 @@ fn build_input_stream(
     };
 
     let mut pending_16k = Vec::<f32>::with_capacity(CHUNK_SAMPLES_16K * 4);
+    let mut gate = AdaptiveNoiseGate::new();
+
     match fmt {
         SampleFormat::F32 => dev
             .build_input_stream(
                 cfg,
                 move |data: &[f32], _| {
-                    process_mic_f32(data, channels, src_rate, &mut pending_16k, &state);
+                    process_mic_f32(data, channels, src_rate, &mut pending_16k, &mut gate, &state);
                 },
                 err_fn,
                 None,
@@ -330,7 +457,7 @@ fn build_input_stream(
                 cfg,
                 move |data: &[i16], _| {
                     let f32_buf: Vec<f32> = data.iter().map(|&s| s as f32 / 32768.0).collect();
-                    process_mic_f32(&f32_buf, channels, src_rate, &mut pending_16k, &state);
+                    process_mic_f32(&f32_buf, channels, src_rate, &mut pending_16k, &mut gate, &state);
                 },
                 err_fn,
                 None,
@@ -344,7 +471,7 @@ fn build_input_stream(
                         .iter()
                         .map(|&s| (s as f32 - 32768.0) / 32768.0)
                         .collect();
-                    process_mic_f32(&f32_buf, channels, src_rate, &mut pending_16k, &state);
+                    process_mic_f32(&f32_buf, channels, src_rate, &mut pending_16k, &mut gate, &state);
                 },
                 err_fn,
                 None,
@@ -361,6 +488,7 @@ fn fill_output_f32(
     phase: &mut f64,
     last_sample: &mut f32,
     next_sample: &mut f32,
+    primed: &mut bool,
     state: &BridgeState,
 ) {
     let frames = out.len() / channels.max(1);
@@ -369,20 +497,31 @@ fn fill_output_f32(
     let enabled = state.config.read().phone_to_pc_enabled;
 
     let mut ring = state.phone_audio_ring.lock();
-    let mut sum_sq = 0.0f32;
+    if !*primed {
+        if ring.len() >= JITTER_PREFILL_SAMPLES {
+            *primed = true;
+        }
+    }
 
+    let mut sum_sq = 0.0f32;
     for f in 0..frames {
-        let mono_val = if !enabled {
-            0.0
+        let mono_val = if !enabled || !*primed {
+            *last_sample *= 0.92;
+            *next_sample = 0.0;
+            *last_sample
         } else {
             *phase += step;
             while *phase >= 1.0 {
                 *phase -= 1.0;
                 *last_sample = *next_sample;
-                *next_sample = ring
-                    .pop_front()
-                    .map(|s| s as f32 / 32768.0)
-                    .unwrap_or(0.0);
+                match ring.pop_front() {
+                    Some(s) => *next_sample = s as f32 / 32768.0,
+                    None => {
+                        // Gentle decay instead of harsh discontinuity on jitter underrun
+                        *next_sample = *last_sample * 0.85;
+                        *primed = false;
+                    }
+                }
             }
             let interp = *last_sample + (*next_sample - *last_sample) * (*phase as f32);
             (interp * gain).clamp(-0.98, 0.98)
@@ -415,6 +554,7 @@ fn build_output_stream(
     let mut phase = 0.0f64;
     let mut last_s = 0.0f32;
     let mut next_s = 0.0f32;
+    let mut primed = false;
 
     match fmt {
         SampleFormat::F32 => dev
@@ -428,6 +568,7 @@ fn build_output_stream(
                         &mut phase,
                         &mut last_s,
                         &mut next_s,
+                        &mut primed,
                         &state,
                     );
                 },
@@ -447,6 +588,7 @@ fn build_output_stream(
                         &mut phase,
                         &mut last_s,
                         &mut next_s,
+                        &mut primed,
                         &state,
                     );
                     for (dst, src) in data.iter_mut().zip(tmp.iter()) {
@@ -467,7 +609,6 @@ mod tests {
 
     #[test]
     fn downsamples_48khz_stereo_to_16khz_mono() {
-        // 480 stereo frames at 48 kHz = 10 ms -> should yield 160 mono samples at 16 kHz
         let mut stereo = Vec::with_capacity(480 * 2);
         for i in 0..480 {
             let v = (i as f32 / 480.0) * 0.5;
@@ -487,5 +628,37 @@ mod tests {
         assert_eq!(ints[0], i16::MAX);
         assert_eq!(ints[1], -i16::MAX);
         assert_eq!(ints[2], 0);
+    }
+
+    #[test]
+    fn adaptive_gate_holds_speech_and_enforces_bt_floor() {
+        let mut gate = AdaptiveNoiseGate::new();
+        // Low ambient noise stays closed under BT guard (floor >= 0.12)
+        let (g0, open0, eff0, _) = gate.step(0.05, 0.02, true, true, false);
+        assert!(!open0);
+        assert_eq!(g0, 0.0);
+        assert!(eff0 >= 0.12);
+
+        // Strong speech opens the gate
+        let (g1, open1, _, _) = gate.step(0.22, 0.12, true, true, false);
+        assert!(open1);
+        assert_eq!(g1, 1.0);
+
+        // Brief syllable dip stays cleanly open during 280ms hold window
+        let (g2, open2, _, _) = gate.step(0.02, 0.12, true, true, false);
+        assert!(open2);
+        assert_eq!(g2, 1.0);
+    }
+
+    #[test]
+    fn gate_calibration_computes_safe_threshold_above_ambient() {
+        let mut gate = AdaptiveNoiseGate::new();
+        for _ in 0..20 {
+            let (_, _, _, cal) = gate.step(0.04, 0.12, true, false, true);
+            assert!(cal.is_none());
+        }
+        let (_, _, _, cal) = gate.step(0.04, 0.12, true, false, false);
+        let recommended = cal.expect("calibration should emit recommended gate");
+        assert!(recommended > 0.09 && recommended < 0.15);
     }
 }
