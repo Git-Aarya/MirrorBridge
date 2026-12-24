@@ -1,0 +1,49 @@
+[package]
+name = "mirrorbridge"
+version = "0.1.0"
+description = "Ultra-lightweight cross-platform screen & bidirectional audio bridge for Gemini Live, ChatGPT Voice, and universal mobile AI apps"
+authors = ["MirrorBridge Contributors"]
+edition = "2021"
+
+[lib]
+name = "mirrorbridge_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.7", features = ["ws"] }
+tower-http = { version = "0.5", features = ["cors"] }
+futures-util = "0.3"
+xcap = "0.6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+cpal = "0.15"
+mdns-sd = "0.11"
+qrcode = "0.14"
+local-ip-address = "0.6"
+base64 = "0.22"
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+parking_lot = "0.12"
+hostname = "0.4"
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Media_Audio",
+  "Devices_Enumeration",
+] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

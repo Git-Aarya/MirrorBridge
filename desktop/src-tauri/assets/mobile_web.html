@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>MirrorBridge Mobile</title>
+  <style>
+    :root {
+      --bg: #080c12;
+      --panel: #101722;
+      --border: #1e293b;
+      --accent: #22d3ee;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #f43f5e;
+      --text: #e6edf3;
+      --muted: #8b9bb4;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #app { display: flex; flex-direction: column; height: 100%; width: 100%; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+      background: rgba(16,23,34,0.92); border-bottom: 1px solid var(--border);
+      z-index: 20; transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    header.hidden { transform: translateY(-100%); opacity: 0; pointer-events: none; position: absolute; width: 100%; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; letter-spacing: 0.2px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+    .dot.live { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    .dot.err { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
+    .pill {
+      font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      padding: 4px 8px; border-radius: 999px; background: #0b111b; border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    #stage {
+      position: relative; flex: 1; display: flex; align-items: center; justify-content: center;
+      background: #000; overflow: hidden;
+    }
+    #screenImg {
+      width: 100%; height: 100%; object-fit: contain; display: none; user-select: none;
+    }
+    #screenImg.fill { object-fit: cover; }
+    #shutter {
+      position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+      background: #070b11; z-index: 15; text-align: center; padding: 24px;
+    }
+    #shutter.active { display: flex; }
+    #connectCard {
+      width: min(360px, 92vw); background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    #connectCard h1 { margin: 0 0 6px; font-size: 18px; }
+    #connectCard p { margin: 0 0 16px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+    label { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
+    input {
+      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: #080d14; color: var(--text); font-size: 18px; letter-spacing: 0.2em;
+      font-family: ui-monospace, monospace; text-align: center; margin-bottom: 12px;
+    }
+    button {
+      border: 1px solid var(--border); background: #162233; color: var(--text);
+      padding: 10px 14px; border-radius: 10px; font-weight: 600; font-size: 13px; cursor: pointer;
+    }
+    button.primary {
+      width: 100%; background: linear-gradient(135deg, #0891b2, #22d3ee); color: #041017; border: none; padding: 12px;
+      font-size: 14px;
+    }
+    button.active { border-color: var(--accent); color: var(--accent); background: rgba(34,211,238,0.12); }
+    footer {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+      padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+      background: rgba(16,23,34,0.94); border-top: 1px solid var(--border);
+      z-index: 20; transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    footer.hidden { transform: translateY(100%); opacity: 0; pointer-events: none; position: absolute; bottom: 0; width: 100%; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    #errorBox { color: var(--danger); font-size: 12px; min-height: 18px; margin-top: 8px; text-align: center; }
+    .hint { font-size: 11px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header id="topBar">
+      <div class="brand">
+        <span class="dot" id="statusDot"></span>
+        <span>MirrorBridge</span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <span class="pill" id="statsPill">IDLE</span>
+        <button id="btnHideChrome" style="padding:5px 9px;font-size:11px">Clean View</button>
+      </div>
+    </header>
+
+    <main id="stage">
+      <img id="screenImg" alt="PC Screen Feed" />
+      <div id="shutter">
+        <div style="font-size:28px;margin-bottom:8px">&#128274;</div>
+        <div style="font-weight:700;font-size:16px;margin-bottom:4px">Privacy Shutter Active</div>
+        <div style="color:var(--muted);font-size:13px">PC screen feed is temporarily blanked from the desktop HUD.</div>
+      </div>
+
+      <div id="connectCard">
+        <h1>Connect to PC Screen</h1>
+        <p>Zero-install web bridge for iOS Safari &amp; Android Chrome. Tap screen anytime during streaming to toggle clean fullscreen mode for Gemini Live / ChatGPT Screen Share.</p>
+        <label for="pinInput">6-Digit Pairing PIN</label>
+        <input id="pinInput" maxlength="6" inputmode="numeric" placeholder="000000" />
+        <button class="primary" id="btnConnect">Connect Bridge</button>
+        <div id="errorBox"></div>
+      </div>
+    </main>
+
+    <footer id="bottomBar" style="display:none">
+      <div class="btn-row">
+        <button id="btnAudio" class="active">PC Mic Audio: ON</button>
+        <button id="btnFit">Fit: Contain</button>
+        <button id="btnFullscreen">Fullscreen</button>
+        <button id="btnDisconnect" style="color:var(--danger)">Disconnect</button>
+      </div>
+      <span class="hint">Tap video to hide controls before starting Gemini / ChatGPT Screen Share</span>
+    </footer>
+  </div>
+
+  <script>
+    const MSG_VIDEO_JPEG = 0x01;
+    const MSG_AUDIO_PC_MIC = 0x02;
+    const MSG_AUDIO_PHONE_AI = 0x03;
+
+    const pinInput = document.getElementById("pinInput");
+    const btnConnect = document.getElementById("btnConnect");
+    const errorBox = document.getElementById("errorBox");
+    const connectCard = document.getElementById("connectCard");
+    const screenImg = document.getElementById("screenImg");
+    const shutterEl = document.getElementById("shutter");
+    const statusDot = document.getElementById("statusDot");
+    const statsPill = document.getElementById("statsPill");
+    const topBar = document.getElementById("topBar");
+    const bottomBar = document.getElementById("bottomBar");
+    const btnAudio = document.getElementById("btnAudio");
+    const btnFit = document.getElementById("btnFit");
+    const btnFullscreen = document.getElementById("btnFullscreen");
+    const btnDisconnect = document.getElementById("btnDisconnect");
+    const btnHideChrome = document.getElementById("btnHideChrome");
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("pin")) {
+      pinInput.value = params.get("pin").slice(0, 6);
+    }
+
+    let ws = null;
+    let audioCtx = null;
+    let nextPlayTime = 0;
+    let audioEnabled = true;
+    let lastObjectUrl = null;
+    let framesInSec = 0;
+    let fpsDisplay = 0;
+    let rttMs = 0;
+    let chromeHidden = false;
+    let wakeLock = null;
+
+    setInterval(() => {
+      fpsDisplay = framesInSec;
+      framesInSec = 0;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        statsPill.textContent = `${fpsDisplay} FPS • ${rttMs}ms`;
+      }
+    }, 1000);
+
+    async function requestWakeLock() {
+      try {
+        if ("wakeLock" in navigator) {
+          wakeLock = await navigator.wakeLock.request("screen");
+        }
+      } catch (_) {}
+    }
+
+    function ensureAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC({ sampleRate: 16000 });
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playPcm16(u8Slice) {
+      if (!audioEnabled || !audioCtx) return;
+      const sampleCount = Math.floor(u8Slice.byteLength / 2);
+      if (sampleCount === 0) return;
+      const view = new DataView(u8Slice.buffer, u8Slice.byteOffset, sampleCount * 2);
+      const buf = audioCtx.createBuffer(1, sampleCount, 16000);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        ch[i] = view.getInt16(i * 2, true) / 32768.0;
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(audioCtx.destination);
+      const now = audioCtx.currentTime;
+      if (nextPlayTime < now || nextPlayTime > now + 0.25) {
+        nextPlayTime = now + 0.025;
+      }
+      src.start(nextPlayTime);
+      nextPlayTime += buf.duration;
+    }
+
+    function setChromeHidden(hidden) {
+      chromeHidden = hidden;
+      topBar.classList.toggle("hidden", hidden);
+      bottomBar.classList.toggle("hidden", hidden);
+    }
+
+    screenImg.addEventListener("click", () => setChromeHidden(!chromeHidden));
+    btnHideChrome.addEventListener("click", () => setChromeHidden(true));
+
+    btnAudio.addEventListener("click", () => {
+      audioEnabled = !audioEnabled;
+      btnAudio.textContent = audioEnabled ? "PC Mic Audio: ON" : "PC Mic Audio: OFF";
+      btnAudio.classList.toggle("active", audioEnabled);
+      if (audioEnabled) ensureAudioCtx();
+    });
+
+    btnFit.addEventListener("click", () => {
+      const isFill = screenImg.classList.toggle("fill");
+      btnFit.textContent = isFill ? "Fit: Cover" : "Fit: Contain";
+    });
+
+    btnFullscreen.addEventListener("click", () => {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) {
+        el.requestFullscreen().catch(() => {});
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    btnDisconnect.addEventListener("click", () => {
+      if (ws) ws.close();
+    });
+
+    function connect() {
+      const pin = pinInput.value.trim();
+      if (pin.length !== 6) {
+        errorBox.textContent = "Enter the 6-digit PIN displayed on your PC.";
+        return;
+      }
+      errorBox.textContent = "";
+      ensureAudioCtx();
+      requestWakeLock();
+
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws`);
+      ws.binaryType = "arraybuffer";
+      statusDot.className = "dot";
+      statsPill.textContent = "CONNECTING...";
+
+      ws.onopen = () => {
+        const ua = navigator.userAgent;
+        const platform = /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Android/i.test(ua) ? "android" : "web";
+        ws.send(JSON.stringify({
+          type: "hello",
+          pin,
+          device_name: platform === "ios" ? "iPhone Safari" : platform === "android" ? "Android Browser" : "Mobile Web",
+          platform,
+          capabilities: {
+            screen_viewer: true,
+            audio_playback_capture: false,
+            youtube_uid_exclusion: false,
+            lsposed_hooks: false,
+            pip: false
+          }
+        }));
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "auth_ok") {
+            statusDot.className = "dot live";
+            connectCard.style.display = "none";
+            screenImg.style.display = "block";
+            bottomBar.style.display = "flex";
+            shutterEl.classList.toggle("active", Boolean(msg.config && msg.config.shutter_active));
+          } else if (msg.type === "auth_err") {
+            statusDot.className = "dot err";
+            errorBox.textContent = "Invalid PIN — check the desktop HUD.";
+          } else if (msg.type === "ping") {
+            ws.send(JSON.stringify({ type: "pong", ts_ms: msg.ts_ms }));
+          } else if (msg.type === "pong") {
+            rttMs = Math.max(0, Date.now() - msg.ts_ms);
+          } else if (msg.type === "shutter") {
+            shutterEl.classList.toggle("active", Boolean(msg.active));
+          } else if (msg.type === "config") {
+            shutterEl.classList.toggle("active", Boolean(msg.shutter_active));
+          }
+          return;
+        }
+
+        const arr = new Uint8Array(ev.data);
+        if (arr.byteLength < 9) return;
+        const msgType = arr[0];
+        const payload = arr.subarray(9);
+        if (msgType === MSG_VIDEO_JPEG) {
+          const blob = new Blob([payload], { type: "image/jpeg" });
+          const url = URL.createObjectURL(blob);
+          screenImg.src = url;
+          if (lastObjectUrl) URL.revokeObjectURL(lastObjectUrl);
+          lastObjectUrl = url;
+          framesInSec++;
+        } else if (msgType === MSG_AUDIO_PC_MIC) {
+          playPcm16(payload);
+        }
+      };
+
+      ws.onclose = () => {
+        statusDot.className = "dot err";
+        statsPill.textContent = "DISCONNECTED";
+        screenImg.style.display = "none";
+        bottomBar.style.display = "none";
+        shutterEl.classList.remove("active");
+        setChromeHidden(false);
+        connectCard.style.display = "block";
+        if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+      };
+    }
+
+    btnConnect.addEventListener("click", connect);
+    pinInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+    if (pinInput.value.length === 6) {
+      // Auto-focus connect button for instant 1-tap connect (also unlocks iOS WebAudio on gesture)
+      btnConnect.focus();
+    }
+  </script>
+</body>
+</html>

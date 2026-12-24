@@ -1,0 +1,491 @@
+use crate::protocol::{encode_binary_frame, now_ms, MSG_AUDIO_PC_MIC, TARGET_AUDIO_SAMPLE_RATE};
+use crate::state::BridgeState;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{SampleFormat, Stream, StreamConfig};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Sender};
+use std::sync::Arc;
+use std::thread;
+
+const CHUNK_SAMPLES_16K: usize = 320; // 20 ms @ 16 kHz mono
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioDeviceInfo {
+    pub name: String,
+    pub is_default: bool,
+    pub sample_rate: u32,
+    pub channels: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioDevicesResponse {
+    pub inputs: Vec<AudioDeviceInfo>,
+    pub outputs: Vec<AudioDeviceInfo>,
+}
+
+pub enum AudioCommand {
+    Reconfigure,
+    Stop,
+}
+
+pub struct AudioController {
+    tx: Sender<AudioCommand>,
+}
+
+impl AudioController {
+    pub fn spawn(state: Arc<BridgeState>) -> Self {
+        let (tx, rx) = mpsc::channel::<AudioCommand>();
+        thread::Builder::new()
+            .name("mirrorbridge-audio".into())
+            .spawn(move || {
+                let mut active_input: Option<Stream> = None;
+                let mut active_output: Option<Stream> = None;
+
+                // Auto-start audio pipelines immediately on launch
+                start_streams(&state, &mut active_input, &mut active_output);
+
+                while let Ok(cmd) = rx.recv() {
+                    match cmd {
+                        AudioCommand::Reconfigure => {
+                            drop(active_input.take());
+                            drop(active_output.take());
+                            start_streams(&state, &mut active_input, &mut active_output);
+                        }
+                        AudioCommand::Stop => {
+                            drop(active_input.take());
+                            drop(active_output.take());
+                            state.set_mic_rms(0.0);
+                            state.set_speaker_rms(0.0);
+                        }
+                    }
+                }
+            })
+            .expect("failed to spawn audio worker thread");
+
+        Self { tx }
+    }
+
+    pub fn reconfigure(&self) {
+        let _ = self.tx.send(AudioCommand::Reconfigure);
+    }
+
+    pub fn stop(&self) {
+        let _ = self.tx.send(AudioCommand::Stop);
+    }
+}
+
+pub fn list_audio_devices() -> AudioDevicesResponse {
+    let host = cpal::default_host();
+    let default_in_name = host.default_input_device().and_then(|d| d.name().ok());
+    let default_out_name = host.default_output_device().and_then(|d| d.name().ok());
+
+    let mut inputs = Vec::new();
+    if let Ok(devs) = host.input_devices() {
+        for dev in devs {
+            if let Ok(name) = dev.name() {
+                let cfg = dev.default_input_config().ok();
+                inputs.push(AudioDeviceInfo {
+                    is_default: default_in_name.as_deref() == Some(name.as_str()),
+                    sample_rate: cfg.as_ref().map(|c| c.sample_rate().0).unwrap_or(48000),
+                    channels: cfg.as_ref().map(|c| c.channels()).unwrap_or(1),
+                    name,
+                });
+            }
+        }
+    }
+
+    let mut outputs = Vec::new();
+    if let Ok(devs) = host.output_devices() {
+        for dev in devs {
+            if let Ok(name) = dev.name() {
+                let cfg = dev.default_output_config().ok();
+                outputs.push(AudioDeviceInfo {
+                    is_default: default_out_name.as_deref() == Some(name.as_str()),
+                    sample_rate: cfg.as_ref().map(|c| c.sample_rate().0).unwrap_or(48000),
+                    channels: cfg.as_ref().map(|c| c.channels()).unwrap_or(2),
+                    name,
+                });
+            }
+        }
+    }
+
+    AudioDevicesResponse { inputs, outputs }
+}
+
+/// Downmixes interleaved multi-channel f32 samples and resamples linearly to 16 kHz mono f32.
+pub fn downsample_to_16k_mono(
+    interleaved: &[f32],
+    channels: usize,
+    src_rate: u32,
+    out: &mut Vec<f32>,
+) {
+    if channels == 0 || src_rate == 0 || interleaved.is_empty() {
+        return;
+    }
+    let frame_count = interleaved.len() / channels;
+    if frame_count == 0 {
+        return;
+    }
+
+    let mut mono = Vec::with_capacity(frame_count);
+    for frame in interleaved.chunks_exact(channels) {
+        let sum: f32 = frame.iter().copied().sum();
+        mono.push(sum / channels as f32);
+    }
+
+    if src_rate == TARGET_AUDIO_SAMPLE_RATE {
+        out.extend_from_slice(&mono);
+        return;
+    }
+
+    let ratio = src_rate as f64 / TARGET_AUDIO_SAMPLE_RATE as f64;
+    let target_len = ((frame_count as f64) / ratio).floor() as usize;
+    for i in 0..target_len {
+        let pos = i as f64 * ratio;
+        let idx = pos.floor() as usize;
+        let frac = (pos - idx as f64) as f32;
+        let s0 = mono[idx.min(frame_count - 1)];
+        let s1 = mono[(idx + 1).min(frame_count - 1)];
+        out.push(s0 + (s1 - s0) * frac);
+    }
+}
+
+/// Computes root-mean-square amplitude in `0.0..=1.0`.
+pub fn compute_rms(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let sum_sq: f32 = samples.iter().map(|s| s * s).sum();
+    (sum_sq / samples.len() as f32).sqrt().min(1.0)
+}
+
+pub fn f32_to_pcm16_le(samples: &[f32], gain: f32) -> (Vec<u8>, Vec<i16>) {
+    let mut bytes = Vec::with_capacity(samples.len() * 2);
+    let mut ints = Vec::with_capacity(samples.len());
+    for &s in samples {
+        let scaled = (s * gain).clamp(-1.0, 1.0);
+        let q = (scaled * i16::MAX as f32) as i16;
+        ints.push(q);
+        bytes.extend_from_slice(&q.to_le_bytes());
+    }
+    (bytes, ints)
+}
+
+fn start_streams(
+    state: &Arc<BridgeState>,
+    active_input: &mut Option<Stream>,
+    active_output: &mut Option<Stream>,
+) {
+    let host = cpal::default_host();
+    let cfg = state.config.read().clone();
+
+    // 1. PC Microphone -> Phone AI input stream
+    let in_dev = cfg
+        .audio_input_device
+        .as_deref()
+        .and_then(|wanted| {
+            host.input_devices()
+                .ok()?
+                .find(|d| d.name().ok().as_deref() == Some(wanted))
+        })
+        .or_else(|| host.default_input_device());
+
+    if let Some(dev) = in_dev {
+        match dev.default_input_config() {
+            Ok(supported) => {
+                let sample_format = supported.sample_format();
+                let stream_cfg: StreamConfig = supported.into();
+                let channels = stream_cfg.channels as usize;
+                let src_rate = stream_cfg.sample_rate.0;
+                let dev_name = dev.name().unwrap_or_else(|_| "Default Mic".into());
+
+                match build_input_stream(&dev, &stream_cfg, sample_format, channels, src_rate, state.clone()) {
+                    Ok(stream) => {
+                        if let Err(e) = stream.play() {
+                            state.push_log("warn", "audio", format!("Failed to start mic stream: {}", e));
+                        } else {
+                            state.push_log(
+                                "info",
+                                "audio",
+                                format!("PC Mic active: {} ({} Hz, {} ch -> 16 kHz mono)", dev_name, src_rate, channels),
+                            );
+                            *active_input = Some(stream);
+                        }
+                    }
+                    Err(e) => state.push_log("warn", "audio", format!("Mic stream error: {}", e)),
+                }
+            }
+            Err(e) => state.push_log("warn", "audio", format!("No default mic config: {}", e)),
+        }
+    } else {
+        state.push_log("warn", "audio", "No PC microphone detected");
+    }
+
+    // 2. Phone AI Voice -> PC Headset output stream
+    let out_dev = cfg
+        .audio_output_device
+        .as_deref()
+        .and_then(|wanted| {
+            host.output_devices()
+                .ok()?
+                .find(|d| d.name().ok().as_deref() == Some(wanted))
+        })
+        .or_else(|| host.default_output_device());
+
+    if let Some(dev) = out_dev {
+        match dev.default_output_config() {
+            Ok(supported) => {
+                let sample_format = supported.sample_format();
+                let stream_cfg: StreamConfig = supported.into();
+                let channels = stream_cfg.channels as usize;
+                let dst_rate = stream_cfg.sample_rate.0;
+                let dev_name = dev.name().unwrap_or_else(|_| "Default Headset".into());
+
+                match build_output_stream(&dev, &stream_cfg, sample_format, channels, dst_rate, state.clone()) {
+                    Ok(stream) => {
+                        if let Err(e) = stream.play() {
+                            state.push_log("warn", "audio", format!("Failed to start headset output: {}", e));
+                        } else {
+                            state.push_log(
+                                "info",
+                                "audio",
+                                format!("PC Headset output active: {} ({} Hz, {} ch)", dev_name, dst_rate, channels),
+                            );
+                            *active_output = Some(stream);
+                        }
+                    }
+                    Err(e) => state.push_log("warn", "audio", format!("Headset stream error: {}", e)),
+                }
+            }
+            Err(e) => state.push_log("warn", "audio", format!("No default headset config: {}", e)),
+        }
+    } else {
+        state.push_log("warn", "audio", "No PC audio output device detected");
+    }
+}
+
+fn process_mic_f32(
+    interleaved: &[f32],
+    channels: usize,
+    src_rate: u32,
+    pending_16k: &mut Vec<f32>,
+    state: &BridgeState,
+) {
+    downsample_to_16k_mono(interleaved, channels, src_rate, pending_16k);
+    while pending_16k.len() >= CHUNK_SAMPLES_16K {
+        let chunk: Vec<f32> = pending_16k.drain(..CHUNK_SAMPLES_16K).collect();
+        let rms = compute_rms(&chunk);
+        state.set_mic_rms(rms);
+
+        let cfg = state.config.read().clone();
+        let ptt_allows = !cfg.ptt_mode || cfg.ptt_pressed;
+        let active = state.streaming_active.load(Ordering::Relaxed)
+            && cfg.mic_to_phone_enabled
+            && !cfg.mic_muted
+            && ptt_allows
+            && rms >= cfg.mic_noise_gate;
+
+        if active {
+            let (pcm_bytes, pcm_i16) = f32_to_pcm16_le(&chunk, cfg.mic_gain);
+            let ts = now_ms();
+            let frame = Arc::new(encode_binary_frame(MSG_AUDIO_PC_MIC, ts, &pcm_bytes));
+            let _ = state.pc_mic_tx.send(frame);
+            let _ = state.direct_mic_tx.send(Arc::new(pcm_i16));
+            state.audio_tx_packets.fetch_add(1, Ordering::Relaxed);
+            state
+                .audio_bytes_window
+                .fetch_add(pcm_bytes.len() as u64, Ordering::Relaxed);
+        }
+    }
+}
+
+fn build_input_stream(
+    dev: &cpal::Device,
+    cfg: &StreamConfig,
+    fmt: SampleFormat,
+    channels: usize,
+    src_rate: u32,
+    state: Arc<BridgeState>,
+) -> Result<Stream, String> {
+    let err_state = state.clone();
+    let err_fn = move |err| {
+        err_state.push_log("warn", "audio", format!("Input audio callback error: {}", err));
+    };
+
+    let mut pending_16k = Vec::<f32>::with_capacity(CHUNK_SAMPLES_16K * 4);
+    match fmt {
+        SampleFormat::F32 => dev
+            .build_input_stream(
+                cfg,
+                move |data: &[f32], _| {
+                    process_mic_f32(data, channels, src_rate, &mut pending_16k, &state);
+                },
+                err_fn,
+                None,
+            )
+            .map_err(|e| e.to_string()),
+        SampleFormat::I16 => dev
+            .build_input_stream(
+                cfg,
+                move |data: &[i16], _| {
+                    let f32_buf: Vec<f32> = data.iter().map(|&s| s as f32 / 32768.0).collect();
+                    process_mic_f32(&f32_buf, channels, src_rate, &mut pending_16k, &state);
+                },
+                err_fn,
+                None,
+            )
+            .map_err(|e| e.to_string()),
+        SampleFormat::U16 => dev
+            .build_input_stream(
+                cfg,
+                move |data: &[u16], _| {
+                    let f32_buf: Vec<f32> = data
+                        .iter()
+                        .map(|&s| (s as f32 - 32768.0) / 32768.0)
+                        .collect();
+                    process_mic_f32(&f32_buf, channels, src_rate, &mut pending_16k, &state);
+                },
+                err_fn,
+                None,
+            )
+            .map_err(|e| e.to_string()),
+        other => Err(format!("Unsupported input sample format: {:?}", other)),
+    }
+}
+
+fn fill_output_f32(
+    out: &mut [f32],
+    channels: usize,
+    dst_rate: u32,
+    phase: &mut f64,
+    last_sample: &mut f32,
+    next_sample: &mut f32,
+    state: &BridgeState,
+) {
+    let frames = out.len() / channels.max(1);
+    let step = TARGET_AUDIO_SAMPLE_RATE as f64 / dst_rate.max(1) as f64;
+    let gain = state.config.read().output_gain;
+    let enabled = state.config.read().phone_to_pc_enabled;
+
+    let mut ring = state.phone_audio_ring.lock();
+    let mut sum_sq = 0.0f32;
+
+    for f in 0..frames {
+        let mono_val = if !enabled {
+            0.0
+        } else {
+            *phase += step;
+            while *phase >= 1.0 {
+                *phase -= 1.0;
+                *last_sample = *next_sample;
+                *next_sample = ring
+                    .pop_front()
+                    .map(|s| s as f32 / 32768.0)
+                    .unwrap_or(0.0);
+            }
+            let interp = *last_sample + (*next_sample - *last_sample) * (*phase as f32);
+            (interp * gain).clamp(-0.98, 0.98)
+        };
+        sum_sq += mono_val * mono_val;
+        for ch in 0..channels {
+            out[f * channels + ch] = mono_val;
+        }
+    }
+    drop(ring);
+
+    if frames > 0 {
+        state.set_speaker_rms((sum_sq / frames as f32).sqrt().min(1.0));
+    }
+}
+
+fn build_output_stream(
+    dev: &cpal::Device,
+    cfg: &StreamConfig,
+    fmt: SampleFormat,
+    channels: usize,
+    dst_rate: u32,
+    state: Arc<BridgeState>,
+) -> Result<Stream, String> {
+    let err_state = state.clone();
+    let err_fn = move |err| {
+        err_state.push_log("warn", "audio", format!("Output audio callback error: {}", err));
+    };
+
+    let mut phase = 0.0f64;
+    let mut last_s = 0.0f32;
+    let mut next_s = 0.0f32;
+
+    match fmt {
+        SampleFormat::F32 => dev
+            .build_output_stream(
+                cfg,
+                move |data: &mut [f32], _| {
+                    fill_output_f32(
+                        data,
+                        channels,
+                        dst_rate,
+                        &mut phase,
+                        &mut last_s,
+                        &mut next_s,
+                        &state,
+                    );
+                },
+                err_fn,
+                None,
+            )
+            .map_err(|e| e.to_string()),
+        SampleFormat::I16 => dev
+            .build_output_stream(
+                cfg,
+                move |data: &mut [i16], _| {
+                    let mut tmp = vec![0.0f32; data.len()];
+                    fill_output_f32(
+                        &mut tmp,
+                        channels,
+                        dst_rate,
+                        &mut phase,
+                        &mut last_s,
+                        &mut next_s,
+                        &state,
+                    );
+                    for (dst, src) in data.iter_mut().zip(tmp.iter()) {
+                        *dst = (*src * 32767.0) as i16;
+                    }
+                },
+                err_fn,
+                None,
+            )
+            .map_err(|e| e.to_string()),
+        other => Err(format!("Unsupported output sample format: {:?}", other)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downsamples_48khz_stereo_to_16khz_mono() {
+        // 480 stereo frames at 48 kHz = 10 ms -> should yield 160 mono samples at 16 kHz
+        let mut stereo = Vec::with_capacity(480 * 2);
+        for i in 0..480 {
+            let v = (i as f32 / 480.0) * 0.5;
+            stereo.push(v);
+            stereo.push(v);
+        }
+        let mut out = Vec::new();
+        downsample_to_16k_mono(&stereo, 2, 48_000, &mut out);
+        assert_eq!(out.len(), 160);
+        assert!(compute_rms(&out) > 0.1);
+    }
+
+    #[test]
+    fn pcm16_clamps_without_overflow() {
+        let (bytes, ints) = f32_to_pcm16_le(&[2.5, -2.5, 0.0], 1.0);
+        assert_eq!(bytes.len(), 6);
+        assert_eq!(ints[0], i16::MAX);
+        assert_eq!(ints[1], -i16::MAX);
+        assert_eq!(ints[2], 0);
+    }
+}
