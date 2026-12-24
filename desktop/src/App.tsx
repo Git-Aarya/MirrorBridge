@@ -17,6 +17,7 @@ import type {
   MonitorInfo,
   PairingInfo,
   PreviewFrameResponse,
+  SettingsPane,
   TelemetrySnapshot,
 } from "./types";
 
@@ -111,12 +112,25 @@ export const App: React.FC = () => {
       bridgeApi
         .getLatestFrame()
         .then((f) => {
-          if (f) setPreview(f);
+          setPreview(f);
         })
         .catch(() => {});
     }, 280);
     return () => window.clearInterval(id);
   }, []);
+
+  // A headset connected or disconnected: refresh the device lists
+  const audioDeviceRev = telemetry?.audio_device_rev ?? 0;
+  useEffect(() => {
+    if (audioDeviceRev > 0) refreshAudioDevices();
+  }, [audioDeviceRev, refreshAudioDevices]);
+
+  const openSettings = useCallback(
+    (pane: SettingsPane) => {
+      bridgeApi.openSystemSettings(pane).catch((err) => showToast(String(err)));
+    },
+    [showToast],
+  );
 
   // Rolling diagnostic logs (1.5 s)
   useEffect(() => {
@@ -217,6 +231,11 @@ export const App: React.FC = () => {
             streamingActive={telemetry.streaming_active}
             onPatchConfig={patchConfig}
             onRefreshMonitors={refreshMonitors}
+            screenPermission={telemetry.screen_permission}
+            onOpenSettings={openSettings}
+            onRestartApp={() => {
+              bridgeApi.restartApp().catch((err) => showToast(String(err)));
+            }}
           />
 
           <AudioConsole
@@ -230,6 +249,8 @@ export const App: React.FC = () => {
             calibratingGate={telemetry.calibrating_gate}
             btGuardActive={telemetry.bt_echo_guard_active}
             btSinkMuted={Boolean(bluetooth?.muted)}
+            micPermission={telemetry.mic_permission}
+            onOpenSettings={openSettings}
             captionsVisible={telemetry.caption_overlay_visible}
             jitterMs={telemetry.jitter_buffer_ms}
             txPackets={telemetry.audio_tx_packets}
@@ -265,6 +286,8 @@ export const App: React.FC = () => {
             adb={adb}
             bluetooth={bluetooth}
             directLive={telemetry.direct_live}
+            isMac={telemetry.host_os === "macos"}
+            onOpenSettings={openSettings}
             onRotatePin={async () => {
               const next = await bridgeApi.regeneratePin();
               setPairing(next);

@@ -208,6 +208,32 @@ pub fn list_audio_devices() -> AudioDevicesResponse {
     AudioDevicesResponse { inputs, outputs }
 }
 
+/// Names of the input and output devices `start_streams` would pick right now: the user's choice if it
+/// is connected, otherwise the system default.
+#[cfg(target_os = "macos")]
+pub fn resolved_device_names(
+    cfg: &crate::state::BridgeConfig,
+) -> (Option<String>, Option<String>) {
+    let host = cpal::default_host();
+    let input = cfg
+        .audio_input_device
+        .clone()
+        .filter(|w| {
+            host.input_devices()
+                .is_ok_and(|mut l| l.any(|d| d.name().ok().as_ref() == Some(w)))
+        })
+        .or_else(|| host.default_input_device().and_then(|d| d.name().ok()));
+    let output = cfg
+        .audio_output_device
+        .clone()
+        .filter(|w| {
+            host.output_devices()
+                .is_ok_and(|mut l| l.any(|d| d.name().ok().as_ref() == Some(w)))
+        })
+        .or_else(|| host.default_output_device().and_then(|d| d.name().ok()));
+    (input, output)
+}
+
 /// Plays synthesized 16 kHz mono PCM16 audio out of a specific named PC output speaker
 /// (for example, Laptop Built-in Speakers sitting next to an unrooted phone's microphone while
 /// the user wears headphones). Resamples linearly to the chosen device's native sample rate & channels.

@@ -15,6 +15,8 @@ import type {
   AudioDevicesResponse,
   BridgeConfig,
   ConnectedClientInfo,
+  SettingsPane,
+  TelemetrySnapshot,
 } from "../types";
 
 interface Props {
@@ -28,6 +30,8 @@ interface Props {
   calibratingGate: boolean;
   btGuardActive: boolean;
   btSinkMuted: boolean;
+  micPermission: TelemetrySnapshot["mic_permission"];
+  onOpenSettings: (pane: SettingsPane) => void;
   captionsVisible: boolean;
   jitterMs: number;
   txPackets: number;
@@ -53,6 +57,8 @@ export const AudioConsole: React.FC<Props> = ({
   calibratingGate,
   btGuardActive,
   btSinkMuted,
+  micPermission,
+  onOpenSettings,
   captionsVisible,
   jitterMs,
   txPackets,
@@ -174,6 +180,12 @@ export const AudioConsole: React.FC<Props> = ({
                 </option>
               ))}
             </select>
+
+            {micPermission === "denied" && (
+              <button className="btn-sm btn-danger" onClick={() => onOpenSettings("microphone")}>
+                <MicOff size={11} /> Microphone blocked by macOS. Open Settings
+              </button>
+            )}
 
             <div
               className="vu-track"

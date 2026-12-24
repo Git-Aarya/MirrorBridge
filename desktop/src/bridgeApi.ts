@@ -13,6 +13,7 @@ import type {
   PointerSettings,
   PointerSnapshot,
   PreviewFrameResponse,
+  SettingsPane,
   TelemetrySnapshot,
 } from "./types";
 
@@ -73,6 +74,9 @@ let previewPointer: PointerSettings = {
 
 function mockTelemetry(): TelemetrySnapshot {
   return {
+    screen_permission: true,
+    mic_permission: "granted",
+    audio_device_rev: 0,
     streaming_active: previewStreaming,
     host_os: "windows",
     host_name: "PREVIEW-HOST",
@@ -356,6 +360,14 @@ export const bridgeApi = {
 
   async disconnectBluetoothSink(): Promise<void> {
     return invoke("disconnect_bluetooth_sink");
+  },
+
+  async openSystemSettings(pane: SettingsPane): Promise<void> {
+    return invoke("open_system_settings", { pane });
+  },
+
+  async restartApp(): Promise<void> {
+    return invoke("restart_app");
   },
 
   async startDirectLive(request: DirectLiveStartRequest): Promise<string> {

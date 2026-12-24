@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>MirrorBridge sends your microphone or headset audio to the AI assistant on your paired phone.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>MirrorBridge lets your phone find this Mac and view its screen over your local network.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_mirrorbridge._tcp</string>
+  </array>
+</dict>
+</plist>

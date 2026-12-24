@@ -117,6 +117,10 @@ export interface DirectLiveStatus {
 }
 
 export interface TelemetrySnapshot {
+  /** False only on macOS while Screen Recording permission is missing. */
+  screen_permission: boolean;
+  mic_permission: "granted" | "denied" | "not_determined" | "unknown";
+  audio_device_rev: number;
   streaming_active: boolean;
   host_os: string;
   host_name: string;
@@ -213,6 +217,8 @@ export interface AdbStatus {
   virtual_display_active: boolean;
   virtual_display_id: number | null;
 }
+
+export type SettingsPane = "screen" | "microphone" | "airplay" | "bluetooth";
 
 export interface BluetoothAudioDevice {
   id: string;

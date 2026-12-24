@@ -1,6 +1,11 @@
 import React from "react";
-import { EyeOff, Monitor, PauseCircle, RefreshCw, Sparkles } from "lucide-react";
-import type { BridgeConfig, MonitorInfo, PreviewFrameResponse } from "../types";
+import { EyeOff, Monitor, MonitorX, PauseCircle, RefreshCw, Sparkles } from "lucide-react";
+import type {
+  BridgeConfig,
+  MonitorInfo,
+  PreviewFrameResponse,
+  SettingsPane,
+} from "../types";
 
 interface Props {
   config: BridgeConfig;
@@ -11,6 +16,9 @@ interface Props {
   streamingActive: boolean;
   onPatchConfig: (patch: Partial<BridgeConfig>) => void;
   onRefreshMonitors: () => void;
+  screenPermission: boolean;
+  onOpenSettings: (pane: SettingsPane) => void;
+  onRestartApp: () => void;
 }
 
 export const ScreenPreviewPanel: React.FC<Props> = ({
@@ -22,6 +30,9 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
   streamingActive,
   onPatchConfig,
   onRefreshMonitors,
+  screenPermission,
+  onOpenSettings,
+  onRestartApp,
 }) => {
   return (
     <section className="panel preview-panel">
@@ -82,6 +93,24 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
               {preview.width}×{preview.height} • Sent {framesSent.toLocaleString()} • Skipped{" "}
               {framesSkipped.toLocaleString()}
               {config.frame_frozen ? " • FROZEN" : ""}
+            </div>
+          )}
+
+          {!screenPermission && !config.shutter_active && (
+            <div className="preview-overlay">
+              <MonitorX size={32} color="#f59e0b" />
+              <div style={{ fontWeight: 700, fontSize: 15 }}>Allow screen recording</div>
+              <div style={{ color: "var(--text-secondary)", maxWidth: 400, fontSize: 12 }}>
+                macOS is hiding your other apps from MirrorBridge. Turn on MirrorBridge under
+                Screen &amp; System Audio Recording, then restart it. If it is already on, remove it
+                from that list with the minus button and add it again.
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn-accent" onClick={() => onOpenSettings("screen")}>
+                  Open Settings
+                </button>
+                <button onClick={onRestartApp}>Restart MirrorBridge</button>
+              </div>
             </div>
           )}
 

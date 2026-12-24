@@ -5,10 +5,15 @@ use image::{Rgb, RgbImage};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+#[cfg(target_os = "macos")]
+use tauri::{LogicalPosition as OverlayPosition, LogicalSize as OverlaySize};
+#[cfg(not(target_os = "macos"))]
+use tauri::{PhysicalPosition as OverlayPosition, PhysicalSize as OverlaySize};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use xcap::Monitor;
 
 pub const POINTER_WINDOW_LABEL: &str = "pointer-overlay";
+pub const POINTER_WINDOW_TITLE: &str = "MirrorBridge Pointer Overlay";
 const CHUNK_SAMPLES_16K: usize = 320; // 20 ms @ 16 kHz mono
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1937,7 +1942,7 @@ pub fn sync_pointer_overlay(
                 POINTER_WINDOW_LABEL,
                 WebviewUrl::App("index.html#pointer".into()),
             )
-            .title("MirrorBridge Pointer Overlay")
+            .title(POINTER_WINDOW_TITLE)
             .decorations(false)
             .transparent(true)
             .shadow(false)
@@ -1951,8 +1956,10 @@ pub fn sync_pointer_overlay(
             .map_err(|e| format!("Failed to create pointer overlay window: {}", e))?
         };
 
-        let _ = win.set_position(PhysicalPosition::new(mx, my));
-        let _ = win.set_size(PhysicalSize::new(mw, mh));
+        // xcap reports points on macOS and pixels on Windows; using pixels on a Retina Mac would make
+        // the overlay cover only a quarter of the display.
+        let _ = win.set_position(OverlayPosition::new(mx, my));
+        let _ = win.set_size(OverlaySize::new(mw, mh));
         let _ = win.set_always_on_top(true);
         let _ = win.set_content_protected(settings.hide_from_capture);
         let _ = win.set_ignore_cursor_events(true);

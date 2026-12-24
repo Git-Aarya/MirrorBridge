@@ -283,6 +283,12 @@ pub struct TelemetrySnapshot {
     pub frame_height: u32,
     pub connected_client: Option<ConnectedClientInfo>,
     pub direct_live: DirectLiveStatus,
+    /// False only on macOS while Screen Recording permission is missing.
+    pub screen_permission: bool,
+    /// "granted", "denied", "not_determined" or "unknown" (always "granted" off macOS).
+    pub mic_permission: String,
+    /// Bumped whenever the active audio devices change, so the HUD can refresh its lists.
+    pub audio_device_rev: u64,
     pub config: BridgeConfig,
 }
 
@@ -347,7 +353,29 @@ pub struct BridgeState {
     pub speaker_rms_bits: AtomicU64,
     pub loopback_rms_bits: AtomicU64,
 
+    pub screen_permission: AtomicBool,
+    pub mic_permission: RwLock<String>,
+    pub audio_device_rev: AtomicU64,
+
     pub logs: RwLock<VecDeque<LogEntry>>,
+}
+
+#[cfg(target_os = "macos")]
+fn initial_screen_permission() -> bool {
+    crate::macos::screen_capture_allowed()
+}
+#[cfg(not(target_os = "macos"))]
+fn initial_screen_permission() -> bool {
+    true
+}
+
+#[cfg(target_os = "macos")]
+fn initial_mic_permission() -> String {
+    crate::macos::microphone_permission().to_string()
+}
+#[cfg(not(target_os = "macos"))]
+fn initial_mic_permission() -> String {
+    "granted".to_string()
 }
 
 impl BridgeState {
@@ -428,6 +456,9 @@ impl BridgeState {
             mic_rms_bits: AtomicU64::new(0),
             speaker_rms_bits: AtomicU64::new(0),
             loopback_rms_bits: AtomicU64::new(0),
+            screen_permission: AtomicBool::new(initial_screen_permission()),
+            mic_permission: RwLock::new(initial_mic_permission()),
+            audio_device_rev: AtomicU64::new(0),
             logs: RwLock::new(VecDeque::with_capacity(MAX_LOG_ENTRIES)),
         });
 
@@ -822,6 +853,9 @@ impl BridgeState {
         let cal_until = self.calibration_until_ms.load(Ordering::Relaxed);
 
         TelemetrySnapshot {
+            screen_permission: self.screen_permission.load(Ordering::Relaxed),
+            mic_permission: self.mic_permission.read().clone(),
+            audio_device_rev: self.audio_device_rev.load(Ordering::Relaxed),
             streaming_active: self.streaming_active.load(Ordering::Relaxed),
             host_os: self.host_os.clone(),
             host_name: self.host_name.clone(),

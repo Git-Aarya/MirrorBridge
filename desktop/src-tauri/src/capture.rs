@@ -136,7 +136,17 @@ pub fn encode_frame_jpeg_with_grid(
     Ok((jpeg, out_w, out_h, content_rect))
 }
 
-fn capture_selected_monitor(monitor_id: Option<u32>) -> Result<RgbaImage, String> {
+fn capture_selected_monitor(
+    monitor_id: Option<u32>,
+    hide_pointer_overlay: bool,
+) -> Result<RgbaImage, String> {
+    #[cfg(target_os = "macos")]
+    if crate::macos::has_screenshot_manager() {
+        return crate::macos::capture_display(monitor_id, hide_pointer_overlay);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = hide_pointer_overlay; // honoured by the OS through window content protection
+
     let monitors = Monitor::all().map_err(|e| format!("Monitor::all failed: {}", e))?;
     if monitors.is_empty() {
         return Err("No displays detected".to_string());
@@ -167,6 +177,7 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
         let mut last_pointer_rev: u64 = u64::MAX;
         let mut rate_window_start = Instant::now();
         let mut frames_in_window: u64 = 0;
+        let mut permission_warned = false;
 
         loop {
             let tick_start = Instant::now();
@@ -206,6 +217,23 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                 continue;
             }
 
+            // macOS hands back a wallpaper-only image instead of an error when permission is missing.
+            if !state.screen_permission.load(Ordering::Relaxed) {
+                if !permission_warned {
+                    permission_warned = true;
+                    state.push_log(
+                        "warn",
+                        "capture",
+                        "Screen Recording permission is off — allow MirrorBridge in System Settings, then restart it",
+                    );
+                }
+                *state.latest_frame.write() = None;
+                last_grid = None;
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                continue;
+            }
+            permission_warned = false;
+
             let monitor_id = cfg.monitor_id;
             let max_width = cfg.max_width;
             let jpeg_quality = cfg.jpeg_quality;
@@ -224,9 +252,12 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                 }
             };
 
-            let pointer_density = state.pointer_settings.read().grid_density.clone();
+            let (pointer_density, hide_pointer_overlay) = {
+                let p = state.pointer_settings.read();
+                (p.grid_density.clone(), p.enabled && p.hide_from_capture)
+            };
             let result = tokio::task::spawn_blocking(move || {
-                let img = capture_selected_monitor(monitor_id)?;
+                let img = capture_selected_monitor(monitor_id, hide_pointer_overlay)?;
                 let (live_cols, live_rows) = crate::pointer::compute_grid_dimensions(
                     img.width(),
                     img.height(),

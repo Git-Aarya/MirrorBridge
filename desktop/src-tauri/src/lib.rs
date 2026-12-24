@@ -4,6 +4,8 @@ pub mod bluetooth;
 pub mod captions;
 pub mod capture;
 pub mod direct_live;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod pointer;
 pub mod protocol;
 pub mod server;
@@ -408,6 +410,34 @@ fn disconnect_bluetooth_sink(app: State<'_, ManagedApp>) {
     app.bluetooth.disconnect(&app.bridge);
 }
 
+/// Opens a System Settings page ("screen", "microphone", "airplay" or "bluetooth"). macOS only.
+#[tauri::command]
+async fn open_system_settings(pane: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        tokio::task::spawn_blocking(move || {
+            if pane == "screen" {
+                // Makes sure MirrorBridge is listed on the page we are about to open.
+                macos::request_screen_capture();
+            }
+            macos::open_settings(&pane)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pane;
+        Err("Only available on macOS".to_string())
+    }
+}
+
+/// macOS applies a new Screen Recording grant only after the app restarts.
+#[tauri::command]
+fn restart_app(app_handle: AppHandle) {
+    app_handle.restart();
+}
+
 #[tauri::command]
 fn start_direct_live(
     app: State<'_, ManagedApp>,
@@ -451,10 +481,20 @@ pub fn run() {
                 }
             }
         })
-        .setup(move |_app| {
+        .setup(move |app| {
             let b_capture = bridge.clone();
             let b_server = bridge.clone();
             let b_mdns = bridge.clone();
+
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                macos::spawn_watcher(bridge.clone(), move || {
+                    handle.state::<ManagedApp>().audio.reconfigure();
+                });
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = app;
 
             start_mdns_service(b_mdns);
             tauri::async_runtime::spawn(async move {
@@ -495,6 +535,8 @@ pub fn run() {
             set_bluetooth_sink_volume,
             set_bluetooth_sink_muted,
             disconnect_bluetooth_sink,
+            open_system_settings,
+            restart_app,
             start_direct_live,
             stop_direct_live,
         ])
