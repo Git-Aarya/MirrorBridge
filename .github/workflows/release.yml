@@ -58,7 +58,7 @@ jobs:
             ForEach-Object { Copy-Item $_.FullName "release-assets/MirrorBridge-$tag-windows-x64-setup.exe" }
 
           Get-ChildItem release-assets | Format-Table Name, Length
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-release
           path: release-assets/*
@@ -99,7 +99,7 @@ jobs:
           fi
           (cd mobile && zip -rq "../release-assets/MirrorBridge-${TAG}-ios-xcode-source.zip" ios -x "ios/.build/*")
           ls -lh release-assets
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-release
           path: release-assets/*
@@ -129,7 +129,7 @@ jobs:
           cp mobile/android/app/build/outputs/apk/release/app-release.apk "release-assets/MirrorBridge-${TAG}-android-companion.apk"
           cp mobile/android-lsposed/app/build/outputs/apk/release/app-release.apk "release-assets/MirrorBridge-${TAG}-android-lsposed-rooted.apk"
           ls -lh release-assets
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-release
           path: release-assets/*
