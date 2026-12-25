@@ -259,7 +259,7 @@ pub fn spawn_watcher(state: Arc<BridgeState>, reconfigure_audio: impl Fn() + Sen
             }
 
             let mut last_mic = state.mic_permission.read().clone();
-            let mut last_devices = crate::audio::resolved_device_names(&state.config.read().clone());
+            let mut last_topo = crate::audio::resolved_audio_topology(&state.config.read().clone());
             loop {
                 std::thread::sleep(Duration::from_secs(2));
 
@@ -284,21 +284,33 @@ pub fn spawn_watcher(state: Arc<BridgeState>, reconfigure_audio: impl Fn() + Sen
                     *state.mic_permission.write() = last_mic.clone();
                 }
 
-                let devices = crate::audio::resolved_device_names(&state.config.read().clone());
-                if devices != last_devices {
+                let topo = crate::audio::resolved_audio_topology(&state.config.read().clone());
+                let routing_changed = topo.input != last_topo.input
+                    || topo.output != last_topo.output
+                    || topo.passthrough != last_topo.passthrough;
+                let list_changed = topo.input_count != last_topo.input_count
+                    || topo.output_count != last_topo.output_count;
+
+                if list_changed || routing_changed {
+                    state.audio_device_rev.fetch_add(1, Ordering::Relaxed);
+                }
+                if routing_changed {
                     state.push_log(
                         "info",
                         "audio",
                         format!(
-                            "Audio devices changed — mic: {}, output: {}",
-                            devices.0.as_deref().unwrap_or("none"),
-                            devices.1.as_deref().unwrap_or("none")
+                            "Audio devices changed — mic: {}, output: {}{}",
+                            topo.input.as_deref().unwrap_or("none"),
+                            topo.output.as_deref().unwrap_or("none"),
+                            topo.passthrough
+                                .as_deref()
+                                .map(|p| format!(", pass-through: {}", p))
+                                .unwrap_or_default()
                         ),
                     );
-                    last_devices = devices;
-                    state.audio_device_rev.fetch_add(1, Ordering::Relaxed);
                     restart_audio = true;
                 }
+                last_topo = topo;
                 if restart_audio {
                     reconfigure_audio();
                 }

@@ -13,7 +13,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.AudioTrack
@@ -578,6 +580,18 @@ class BridgeAudioService : Service() {
         if (created.state != AudioTrack.STATE_INITIALIZED) {
             created.release()
             return null
+        }
+
+        // When Media Speaker routing is chosen, explicitly target the phone's built-in speaker so
+        // incoming PC mic audio doesn't bounce back over Bluetooth A2DP to the PC.
+        if (routing == PcMicAudioRouting.MEDIA_SPEAKER) {
+            val audioManager = getSystemService(AudioManager::class.java)
+            val builtInSpeaker = audioManager
+                ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            if (builtInSpeaker != null) {
+                runCatching { created.setPreferredDevice(builtInSpeaker) }
+            }
         }
 
         if (runCatching { created.play() }.isFailure) {

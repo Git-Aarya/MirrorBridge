@@ -273,6 +273,10 @@ export const App: React.FC = () => {
           <AudioConsole
             config={telemetry.config}
             devices={audioDevices}
+            activeInputDevice={telemetry.active_input_device}
+            activeOutputDevice={telemetry.active_output_device}
+            activePassthroughDevice={telemetry.active_passthrough_device}
+            directLiveActive={telemetry.direct_live.active}
             micRms={telemetry.mic_rms}
             speakerRms={telemetry.speaker_rms}
             ambientFloor={telemetry.ambient_noise_floor}

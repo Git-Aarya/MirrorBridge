@@ -29,6 +29,8 @@ pub struct BridgeConfig {
     pub phone_to_pc_enabled: bool,
     pub audio_input_device: Option<String>,
     pub audio_output_device: Option<String>,
+    #[serde(default)]
+    pub mic_passthrough_device: Option<String>,
     pub mic_muted: bool,
     pub ptt_mode: bool,
     pub ptt_pressed: bool,
@@ -57,6 +59,7 @@ impl Default for BridgeConfig {
             phone_to_pc_enabled: true,
             audio_input_device: None,
             audio_output_device: None,
+            mic_passthrough_device: None,
             mic_muted: false,
             ptt_mode: false,
             ptt_pressed: false,
@@ -289,6 +292,9 @@ pub struct TelemetrySnapshot {
     pub mic_permission: String,
     /// Bumped whenever the active audio devices change, so the HUD can refresh its lists.
     pub audio_device_rev: u64,
+    pub active_input_device: String,
+    pub active_output_device: String,
+    pub active_passthrough_device: Option<String>,
     pub config: BridgeConfig,
 }
 
@@ -330,6 +336,12 @@ pub struct BridgeState {
 
     // Incoming Phone AI / Direct Live voice ring buffer (16 kHz mono i16) -> PC headset
     pub phone_audio_ring: Mutex<VecDeque<i16>>,
+    // Live PC Headset Mic pass-through ring buffer (16 kHz mono i16) -> secondary PC speaker / USB / HFP AG
+    pub mic_passthrough_ring: Mutex<VecDeque<i16>>,
+    pub mic_passthrough_active: AtomicBool,
+    pub active_input_device: RwLock<String>,
+    pub active_output_device: RwLock<String>,
+    pub active_passthrough_device: RwLock<Option<String>>,
 
     // Adaptive noise gate & Bluetooth audio guard state
     pub ambient_noise_floor_bits: AtomicU64,
@@ -438,6 +450,11 @@ impl BridgeState {
             direct_text_tx,
             control_tx,
             phone_audio_ring: Mutex::new(VecDeque::with_capacity(4096)),
+            mic_passthrough_ring: Mutex::new(VecDeque::with_capacity(2048)),
+            mic_passthrough_active: AtomicBool::new(false),
+            active_input_device: RwLock::new(String::new()),
+            active_output_device: RwLock::new(String::new()),
+            active_passthrough_device: RwLock::new(None),
             ambient_noise_floor_bits: AtomicU64::new(0.015f32.to_bits() as u64),
             effective_noise_gate_bits: AtomicU64::new(DEFAULT_NOISE_GATE.to_bits() as u64),
             gate_open: AtomicBool::new(false),
@@ -794,6 +811,25 @@ impl BridgeState {
         f32::from_bits(self.effective_noise_gate_bits.load(Ordering::Relaxed) as u32)
     }
 
+    pub fn push_mic_passthrough_pcm16(&self, samples: &[i16]) {
+        if samples.is_empty() || !self.mic_passthrough_active.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut ring = self.mic_passthrough_ring.lock();
+        // Keep pass-through ultra-tight (~90ms ceiling = 1440 samples @ 16kHz) for snappy speech handoff
+        const MAX_PASSTHROUGH_SAMPLES: usize = 1440;
+        const TRIM_TARGET_SAMPLES: usize = 960;
+        if ring.len() + samples.len() > MAX_PASSTHROUGH_SAMPLES {
+            let overflow = (ring.len() + samples.len()).saturating_sub(TRIM_TARGET_SAMPLES);
+            for _ in 0..overflow.min(ring.len()) {
+                ring.pop_front();
+            }
+        }
+        for &s in samples {
+            ring.push_back(s);
+        }
+    }
+
     pub fn push_incoming_voice_pcm16(&self, pcm_bytes: &[u8]) {
         if !self.config.read().phone_to_pc_enabled {
             return;
@@ -856,6 +892,9 @@ impl BridgeState {
             screen_permission: self.screen_permission.load(Ordering::Relaxed),
             mic_permission: self.mic_permission.read().clone(),
             audio_device_rev: self.audio_device_rev.load(Ordering::Relaxed),
+            active_input_device: self.active_input_device.read().clone(),
+            active_output_device: self.active_output_device.read().clone(),
+            active_passthrough_device: self.active_passthrough_device.read().clone(),
             streaming_active: self.streaming_active.load(Ordering::Relaxed),
             host_os: self.host_os.clone(),
             host_name: self.host_name.clone(),

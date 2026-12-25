@@ -93,7 +93,8 @@ Relevant files: [macos.rs](../desktop/src-tauri/src/macos.rs), [audio.rs](../des
 
 - [ ] Verify `ScreenCaptureKit` capture on macOS 14/15 and the Screen Recording permission banner + `Open Settings` / `Restart MirrorBridge` flow.
 - [ ] Verify `get_latest_frame(since_ms)` `unchanged: true` optimization reduces idle CPU while keeping live screen updates crisp.
-- [ ] Verify zero-clone audio callback changes in `audio.rs` and AirPods / Bluetooth headset hot-plug switching via `macos::spawn_watcher`.
+- [ ] Verify zero-clone audio callback changes in `audio.rs`, post-gain RMS noise gate with quiet headset mics, automatic stream error recovery, and AirPods / Bluetooth / USB headset hot-plug switching via `macos::spawn_watcher` (`resolved_audio_topology`).
+- [ ] Verify **Live Phone Mic Pass-Through** (`mic_passthrough_device` in `audio.rs` / `AudioConsole.tsx`) on macOS CoreAudio: connect headphones/AirPods for `PC Mic` + `AI Voice → Headset`, select `MacBook Pro Speakers` (or a USB-C audio interface) as **Phone Mic Pass-Through**, confirm crisp low-latency speech pass-through without feedback, and confirm the anti-feedback guard blocks selecting the same active headset output.
 - [ ] Verify the macOS **Phone Audio** tab (ReplayKit Wi-Fi + AirPlay Receiver instructions + Bluetooth headset settings links) matches the Archytas theme and works end-to-end with an iPhone.
 - [ ] Verify `server.rs` Archytas QR code (`#F5F5F7` on `#0F1013`) scans reliably with the stock iPhone Camera app.
 

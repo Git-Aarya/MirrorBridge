@@ -115,6 +115,7 @@ async fn update_config(
         let prev = app.bridge.config.read();
         prev.audio_input_device != config.audio_input_device
             || prev.audio_output_device != config.audio_output_device
+            || prev.mic_passthrough_device != config.mic_passthrough_device
     };
     let monitor_changed = app.bridge.config.read().monitor_id != config.monitor_id;
     let shutter_changed = {
@@ -506,7 +507,12 @@ pub fn run() {
                 });
             }
             #[cfg(not(target_os = "macos"))]
-            let _ = app;
+            {
+                let handle = app.handle().clone();
+                audio::spawn_device_watcher(bridge.clone(), move || {
+                    handle.state::<ManagedApp>().audio.reconfigure();
+                });
+            }
 
             start_mdns_service(b_mdns);
             tauri::async_runtime::spawn(async move {

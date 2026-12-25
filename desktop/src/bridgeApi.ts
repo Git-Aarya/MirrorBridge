@@ -40,6 +40,7 @@ let previewConfig: BridgeConfig = {
   phone_to_pc_enabled: true,
   audio_input_device: null,
   audio_output_device: null,
+  mic_passthrough_device: null,
   mic_muted: false,
   ptt_mode: false,
   ptt_pressed: false,
@@ -77,6 +78,9 @@ function mockTelemetry(): TelemetrySnapshot {
     screen_permission: true,
     mic_permission: "granted",
     audio_device_rev: 0,
+    active_input_device: "Headset Microphone (Preview)",
+    active_output_device: "Headset Earphone (Preview)",
+    active_passthrough_device: previewConfig.mic_passthrough_device,
     streaming_active: previewStreaming,
     host_os: "windows",
     host_name: "PREVIEW-HOST",
@@ -170,7 +174,10 @@ export const bridgeApi = {
     if (!isTauriRuntime()) {
       return {
         inputs: [{ name: "Headset Microphone (Preview)", is_default: true, sample_rate: 48000, channels: 1 }],
-        outputs: [{ name: "Headset Earphone (Preview)", is_default: true, sample_rate: 48000, channels: 2 }],
+        outputs: [
+          { name: "Headset Earphone (Preview)", is_default: true, sample_rate: 48000, channels: 2 },
+          { name: "Laptop Built-in Speakers (Preview)", is_default: false, sample_rate: 48000, channels: 2 },
+        ],
       };
     }
     return invoke<AudioDevicesResponse>("get_audio_devices");

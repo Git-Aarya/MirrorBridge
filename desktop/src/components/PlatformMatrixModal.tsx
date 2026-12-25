@@ -52,7 +52,8 @@ export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
                   <strong>YouTube / Spotify / Netflix UID exclusion</strong> over USB/LAN
                 </td>
                 <td>
-                  Windows Bluetooth HFP / Phone Link headset routing + USB/LAN PCM stream
+                  <strong>Phone Mic Pass-Through</strong> (Laptop Speakers next to phone, 3.5mm/USB-C
+                  audio cable, or BT Hands-Free AG) — <em>unrooted Android blocks software mic injection</em>
                 </td>
                 <td>
                   <strong style={{ color: "var(--success)" }}>Yes</strong> via ADB Virtual Display +
@@ -100,8 +101,8 @@ export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
                   Extension audio stream
                 </td>
                 <td>
-                  Bluetooth HFP (PC headset / Phone Link) or USB-C audio interface{" "}
-                  <em>(iOS sandbox blocks cross-app mic injection)</em>
+                  <strong>Phone Mic Pass-Through</strong> (Laptop/MacBook Speakers next to iPhone,
+                  USB-C audio interface, or Direct Live) — <em>iOS sandbox blocks cross-app mic injection</em>
                 </td>
                 <td>
                   <strong style={{ color: "var(--warn)" }}>Limited by iOS</strong> (single foreground

@@ -22,6 +22,10 @@ import type {
 interface Props {
   config: BridgeConfig;
   devices: AudioDevicesResponse;
+  activeInputDevice: string;
+  activeOutputDevice: string;
+  activePassthroughDevice: string | null;
+  directLiveActive: boolean;
   micRms: number;
   speakerRms: number;
   ambientFloor: number;
@@ -49,6 +53,10 @@ interface Props {
 export const AudioConsole: React.FC<Props> = ({
   config,
   devices,
+  activeInputDevice,
+  activeOutputDevice,
+  activePassthroughDevice,
+  directLiveActive,
   micRms,
   speakerRms,
   ambientFloor,
@@ -176,7 +184,7 @@ export const AudioConsole: React.FC<Props> = ({
                 })
               }
             >
-              <option value="">System Default Microphone</option>
+              <option value="">System Default Microphone (Auto-Switch)</option>
               {devices.inputs.map((d) => (
                 <option key={d.name} value={d.name}>
                   {d.name} ({Math.round(d.sample_rate / 1000)}kHz)
@@ -184,6 +192,86 @@ export const AudioConsole: React.FC<Props> = ({
                 </option>
               ))}
             </select>
+
+            {activeInputDevice && (
+              <div
+                style={{
+                  fontSize: 10.5,
+                  fontFamily: "var(--mono)",
+                  color: "var(--text-secondary)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+                title={`Active capture mic: ${activeInputDevice}`}
+              >
+                LIVE MIC: <span style={{ color: "var(--text-primary)" }}>{activeInputDevice}</span>
+              </div>
+            )}
+
+            <div className="field" style={{ gap: 4 }}>
+              <label>
+                Phone Mic Pass-Through
+                <span
+                  className="val"
+                  style={{
+                    color: directLiveActive || client?.status.lsposed_connected
+                      ? "var(--success)"
+                      : activePassthroughDevice
+                        ? "var(--accent-text)"
+                        : "var(--text-tertiary)",
+                  }}
+                >
+                  {directLiveActive
+                    ? "Direct Live"
+                    : client?.status.lsposed_connected
+                      ? "LSPosed Hook"
+                      : activePassthroughDevice
+                        ? "Active"
+                        : "Off"}
+                </span>
+              </label>
+              <select
+                value={config.mic_passthrough_device ?? ""}
+                onChange={(e) =>
+                  onPatchConfig({
+                    mic_passthrough_device: e.target.value === "" ? null : e.target.value,
+                  })
+                }
+                title="Routes your PC headphones mic live to a separate speaker next to your phone, a 3.5mm/USB-C audio cable, or a Bluetooth Hands-Free AG endpoint"
+              >
+                <option value="">Off — WebSocket / Direct Live / Rooted LSPosed</option>
+                {devices.outputs.map((d) => {
+                  const isSameAsHeadset =
+                    activeOutputDevice.trim().toLowerCase() === d.name.trim().toLowerCase();
+                  return (
+                    <option key={d.name} value={d.name} disabled={isSameAsHeadset}>
+                      {d.name}
+                      {isSameAsHeadset ? " (Active Headset — blocked to avoid feedback)" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {btGuardActive && !directLiveActive && !client?.status.lsposed_connected && !activePassthroughDevice && (
+              <div
+                style={{
+                  fontSize: 11,
+                  lineHeight: 1.45,
+                  color: "var(--warn)",
+                  background: "var(--warn-soft)",
+                  border: "1px solid rgba(245, 158, 11, 0.3)",
+                  borderRadius: 10,
+                  padding: "7px 10px",
+                }}
+              >
+                Bluetooth Audio Sink is 1-way (Phone → PC). Unrooted phones keep using the phone
+                mic unless you pick a <strong>Phone Mic Pass-Through</strong> output above (e.g.
+                Laptop Speakers next to your phone or a 3.5mm/USB-C cable) or use{" "}
+                <strong>Direct Live</strong>.
+              </div>
+            )}
 
             {micPermission === "denied" && (
               <button className="btn-sm btn-danger" onClick={() => onOpenSettings("microphone")}>
@@ -298,7 +386,7 @@ export const AudioConsole: React.FC<Props> = ({
                 })
               }
             >
-              <option value="">System Default Headset / Speakers</option>
+              <option value="">System Default Headset / Speakers (Auto-Switch)</option>
               {devices.outputs.map((d) => (
                 <option key={d.name} value={d.name}>
                   {d.name} ({Math.round(d.sample_rate / 1000)}kHz)
@@ -306,6 +394,22 @@ export const AudioConsole: React.FC<Props> = ({
                 </option>
               ))}
             </select>
+
+            {activeOutputDevice && (
+              <div
+                style={{
+                  fontSize: 10.5,
+                  fontFamily: "var(--mono)",
+                  color: "var(--text-secondary)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+                title={`Active headset output: ${activeOutputDevice}`}
+              >
+                LIVE OUT: <span style={{ color: "var(--text-primary)" }}>{activeOutputDevice}</span>
+              </div>
+            )}
 
             <div className="vu-track" title="Live incoming AI voice level played to PC headset">
               <div className="vu-fill spk" style={{ width: `${spkPct}%` }} />

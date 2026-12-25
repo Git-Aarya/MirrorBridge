@@ -916,9 +916,9 @@ struct IOSSetupGuideSheet: View {
                                 .font(.caption)
                                 .foregroundColor(StudioTheme.textSecondary)
 
-                            bulletRow(icon: "checkmark.circle.fill", color: StudioTheme.emerald, text: "Windows PC: Pair your iPhone via Bluetooth and run Microsoft Store's \"Bluetooth Audio Receiver\" (A2DP sink) so iPhone AI voice plays directly into your PC headset.")
-                            bulletRow(icon: "checkmark.circle.fill", color: StudioTheme.emerald, text: "macOS: Route iPhone audio via Continuity / AirPlay receiver or Bluetooth audio bridge, or use ReplayKit Audio Broadcast below.")
-                            bulletRow(icon: "checkmark.circle.fill", color: StudioTheme.emerald, text: "ReplayKit Broadcast Extension: Tap the ReplayKit button inside MirrorBridge to capture app audio (.audioApp) and stream 16 kHz mono PCM16 (0x03) straight to MirrorBridge Desktop over Wi-Fi.")
+                            bulletRow(icon: "checkmark.circle.fill", color: StudioTheme.emerald, text: "Windows PC: Open MirrorBridge Desktop → BT Audio tab to connect the built-in Windows Bluetooth A2DP Sink so iPhone AI voice plays directly into your PC headset.")
+                            bulletRow(icon: "checkmark.circle.fill", color: StudioTheme.emerald, text: "macOS: Route iPhone audio via AirPlay Receiver, or tap the ReplayKit Audio Broadcast button inside MirrorBridge to stream .audioApp PCM16 (0x03) over Wi-Fi.")
+                            bulletRow(icon: "checkmark.circle.fill", color: StudioTheme.emerald, text: "PC Headset Mic → iPhone AI: Because Bluetooth A2DP is 1-way (iPhone → PC) and iOS blocks cross-app mic injection, select a Phone Mic Pass-Through output on desktop (e.g. Laptop/MacBook Speakers next to your iPhone or a USB-C audio interface) or use Direct Live mode on desktop for 100% native PC headset mic.")
                         }
 
                         guideSection(

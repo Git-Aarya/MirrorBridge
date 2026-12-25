@@ -10,6 +10,7 @@ export interface BridgeConfig {
   phone_to_pc_enabled: boolean;
   audio_input_device: string | null;
   audio_output_device: string | null;
+  mic_passthrough_device: string | null;
   mic_muted: boolean;
   ptt_mode: boolean;
   ptt_pressed: boolean;
@@ -121,6 +122,9 @@ export interface TelemetrySnapshot {
   screen_permission: boolean;
   mic_permission: "granted" | "denied" | "not_determined" | "unknown";
   audio_device_rev: number;
+  active_input_device: string;
+  active_output_device: string;
+  active_passthrough_device: string | null;
   streaming_active: boolean;
   host_os: string;
   host_name: string;
