@@ -4,10 +4,12 @@ Native **SwiftUI (iOS 16+)** companion app and **ReplayKit Broadcast Upload Exte
 
 - **Bonjour / mDNS Auto-Discovery** (`_mirrorbridge._tcp`) via `Network.framework` (`NWBrowser`)
 - **QR Code Pairing** (`AVCaptureSession` camera scanner supporting both `mirrorbridge://connect?...` and `http://<ip>:<port>/?pin=...`)
-- **Fullscreen Obsidian/Cyan PC Screen Viewer** with idle-timer lock, pinch-to-zoom, Fit/Fill toggle, instant **Privacy Shutter** shield, and live FPS/RTT HUD
+- **Fullscreen Archytas Obsidian/Cobalt PC Screen Viewer** with idle-timer lock, pinch-to-zoom, Fit/Fill toggle, instant **Privacy Shutter** shield, and live FPS/RTT HUD
 - **Two-Way 16 kHz Mono PCM16 Audio Bridge**:
-  - `0x02` (`AUDIO_PC_MIC`): PC microphone played via `AVAudioEngine` (`.playAndRecord`, `.voiceChat` AEC, Bluetooth + speaker routing)
+  - `0x02` (`AUDIO_PC_MIC`): PC microphone played via `AVAudioEngine` (defaults to `.playback` + `.mixWithOthers` so it never steals Gemini Live's iPhone mic, switching to `.playAndRecord` + `.voiceChat` only when iPhone Mic Fallback is enabled; auto-recovers from interruptions & route changes)
   - `0x03` (`AUDIO_PHONE_AI`): AI app voice output captured via `MirrorBridgeBroadcast` (`RPBroadcastSampleHandler` `.audioApp`), resampled cleanly from 44.1/48 kHz (including ReplayKit big-endian LPCM) to 16 kHz mono PCM16LE, and streamed via App Group Unix IPC relay or direct WebSocket
+
+> **Contributing on macOS / iOS?** See the open Apple verification & polish checklist in [docs/APPLE_CONTRIBUTORS.md](../../docs/APPLE_CONTRIBUTORS.md).
 
 ---
 

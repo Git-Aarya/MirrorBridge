@@ -8,6 +8,7 @@ Thanks for your interest in contributing to **MirrorBridge**! Contributions of a
 
 1. Read [AGENTS.md](AGENTS.md) for a quick repository map, build commands, and already-solved platform gotchas.
 2. Read [shared/PROTOCOL.md](shared/PROTOCOL.md) before changing any WebSocket binary frames, JSON control messages, or Android local IPC packets. All 5 runtimes (`desktop`, embedded `mobile_web.html`, `mobile/android`, `mobile/android-lsposed`, and `mobile/ios`) must stay wire-compatible.
+3. **Working on iOS or macOS?** Check [docs/APPLE_CONTRIBUTORS.md](docs/APPLE_CONTRIBUTORS.md) for the live checklist of Apple-specific verification items, Xcode build commands, and Archytas design tokens.
 
 ---
 

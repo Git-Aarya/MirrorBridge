@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: iOS & macOS Contributor Checklist
+    url: https://github.com/Git-Aarya/MirrorBridge/blob/main/docs/APPLE_CONTRIBUTORS.md
+    about: Open Apple (iOS/macOS) build, audio, and Archytas UI verification tasks for contributors
+  - name: Wire Protocol Specification
+    url: https://github.com/Git-Aarya/MirrorBridge/blob/main/shared/PROTOCOL.md
+    about: Canonical v1 binary and JSON protocol shared across Desktop, Web, Android, and iOS

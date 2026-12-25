@@ -51,6 +51,18 @@ jobs:
       - name: Run iOS MirrorBridgeCore Swift tests
         working-directory: mobile/ios
         run: swift test
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate & compile iOS app and ReplayKit extension (Simulator)
+        working-directory: mobile/ios
+        run: |
+          xcodegen generate
+          xcodebuild \
+            -project MirrorBridge.xcodeproj \
+            -scheme MirrorBridge \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
 
   android:
     name: Android Companion & LSPosed

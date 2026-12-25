@@ -3,12 +3,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Git-Aarya/MirrorBridge/releases/latest"><img src="https://img.shields.io/github/v/release/Git-Aarya/MirrorBridge?style=flat-square&color=22d3ee&label=Download" alt="Latest Release" /></a>
+  <a href="https://github.com/Git-Aarya/MirrorBridge/releases/latest"><img src="https://img.shields.io/github/v/release/Git-Aarya/MirrorBridge?style=flat-square&color=0047ff&label=Download" alt="Latest Release" /></a>
   <a href="https://github.com/Git-Aarya/MirrorBridge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Git-Aarya/MirrorBridge/ci.yml?style=flat-square&label=CI" alt="CI Status" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Desktop-Windows%20%7C%20macOS-0f172a?style=flat-square" alt="Windows and macOS" />
-  <img src="https://img.shields.io/badge/Mobile-Android%20%7C%20iOS%20%7C%20Web-0f172a?style=flat-square" alt="Android, iOS, and Web" />
-  <img src="https://img.shields.io/badge/Binary-~4.2%20MB-0f172a?style=flat-square&logo=rust&logoColor=22d3ee" alt="4.2 MB Rust Binary" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-34c759?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Desktop-Windows%20%7C%20macOS-0f1013?style=flat-square" alt="Windows and macOS" />
+  <img src="https://img.shields.io/badge/Mobile-Android%20%7C%20iOS%20%7C%20Web-0f1013?style=flat-square" alt="Android, iOS, and Web" />
+  <img src="https://img.shields.io/badge/Binary-~4.2%20MB-0f1013?style=flat-square&logo=rust&logoColor=5b8cff" alt="4.2 MB Rust Binary" />
 </p>
 
 <p align="center">
@@ -86,7 +86,7 @@ Consumer desktop clients for **Gemini** and **ChatGPT** often restrict real-time
 - **Bidirectional Headset Audio Engine**: Native WASAPI / CoreAudio (`cpal`) 16 kHz mono PCM16 pipeline featuring an **adaptive ambient noise gate** (default `120`, 280 ms hysteresis hold, 60 ms release, 2-second room calibration) and Push-to-Talk.
 - **Windows Bluetooth A2DP Sink + Per-Session Volume/Mute**: Built-in WinRT `AudioPlaybackConnection` receiver paired with CoreAudio `IAudioSessionManager2` / `ISimpleAudioVolume` controls so you can adjust or mute *only* incoming phone audio inside MirrorBridge.
 - **Embedded Zero-Install Mobile Web Receiver**: Served directly from the Rust server at `GET /` with rotating **6-digit PIN** authentication and mDNS (`_mirrorbridge._tcp.local.`).
-- **Optional Click-Through Pointer Guidance Mode (`Ctrl+Shift+G`, Off by Default)**: Let the AI highlight exact buttons or regions directly on your PC monitor with animated cyan callouts. Automatically adapts a dynamic aspect-ratio coordinate grid (`A–J × 1–6` on 16:10, `A–K × 1–6` on 16:9, `A–N × 1–6` on 21:9, portrait-aware) stamped strictly onto the outbound AI frame (invisible on your screen), parses `[[C4 "Label"]]` / box directives while stripping coordinate tags from live captions, supports **silent mic instruction injection** (synthesized locally into the outgoing AI mic stream without playing on your headset), and hooks native `highlight_screen` tool calls + optional silent text-only mode in Direct Live.
+- **Optional Click-Through Pointer Guidance Mode (`Ctrl+Shift+G`, Off by Default)**: Let the AI highlight exact buttons or regions directly on your PC monitor with animated cobalt callouts. Automatically adapts a dynamic aspect-ratio coordinate grid (`A–J × 1–6` on 16:10, `A–K × 1–6` on 16:9, `A–N × 1–6` on 21:9, portrait-aware) stamped strictly onto the outbound AI frame (invisible on your screen), parses `[[C4 "Label"]]` / box directives while stripping coordinate tags from live captions, supports **silent mic instruction injection** (synthesized locally into the outgoing AI mic stream without playing on your headset), and hooks native `highlight_screen` tool calls + optional silent text-only mode in Direct Live.
 - **Optional Zero-Phone Direct Live Mode**: Stream your PC screen + headset directly to the **Gemini Multimodal Live API** or **OpenAI Realtime API** (API keys stay strictly in RAM — never saved to disk).
 
 ### Mobile (`mobile/android/`, `mobile/android-lsposed/`, `mobile/ios/`)
@@ -253,7 +253,7 @@ MirrorBridge/
 
 ## Contributing
 
-Contributions, macOS/iOS testing, and PRs are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) to get started quickly.
+Contributions, macOS/iOS testing, and PRs are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), and the dedicated [iOS & macOS Contributor Checklist](docs/APPLE_CONTRIBUTORS.md) to get started quickly.
 
 ## License
 
