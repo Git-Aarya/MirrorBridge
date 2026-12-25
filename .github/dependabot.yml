@@ -3,8 +3,8 @@ updates:
   - package-ecosystem: "cargo"
     directory: "/desktop/src-tauri"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 2
+      interval: "monthly"
+    open-pull-requests-limit: 1
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -17,8 +17,8 @@ updates:
   - package-ecosystem: "npm"
     directory: "/desktop"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 2
+      interval: "monthly"
+    open-pull-requests-limit: 1
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -28,28 +28,11 @@ updates:
           - "minor"
           - "patch"
 
-  - package-ecosystem: "gradle"
-    directory: "/mobile/android"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 2
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-      # Kotlin compiler, Compose, and kotlinx-serialization must be upgraded in lockstep
-      - dependency-name: "org.jetbrains.kotlin*"
-      - dependency-name: "org.jetbrains.kotlinx:kotlinx-serialization*"
-    groups:
-      android-minor-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 2
+      interval: "monthly"
+    open-pull-requests-limit: 1
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
