@@ -43,6 +43,8 @@ Prebuilt packages are published on [**GitHub Releases**](https://github.com/Git-
 | **Android Rooted Camera** | `MirrorBridge-*-android-lsposed-rooted.apk` | *Optional, rooted Android only* — `Camera2` virtual camera feed over wired USB |
 | **iOS (iPhone / iPad)** | Zero-install QR scan in Safari *(or `*-ios-xcode-source.zip`)* | Instant web viewer via QR code, or build the native SwiftUI app in Xcode |
 
+> **30-Second Quick Start:** **1.** Launch MirrorBridge on PC/Mac → **2.** Scan the QR code with your phone camera (no phone install required) → **3.** Open **Gemini Live** or **ChatGPT Voice** and tap **Share screen** *(on Windows, click **Connect Sink** in the **BT Audio** tab to route AI voice straight to your PC headset)*.
+
 ---
 
 ## Why MirrorBridge?
@@ -183,7 +185,7 @@ Local builds are ad-hoc signed, so macOS treats every rebuild as a new app. If M
 
 ---
 
-### 2. Connect Your Phone (2 Options)
+### 2. Connect Your Phone (3 Options)
 
 #### Option A — Zero-Install Instant Web Bridge (Fastest for iOS & Android)
 1. Launch **MirrorBridge** on your PC/Mac.
@@ -276,3 +278,9 @@ If MirrorBridge saves you time, consider giving the repo a ⭐ on GitHub to help
 ## License
 
 MirrorBridge is open source under the [MIT License](LICENSE).
+
+---
+
+<p align="center">
+  <sub>MirrorBridge is an <a href="https://archytas.tech"><strong>Archytas</strong></a> product.</sub>
+</p>
