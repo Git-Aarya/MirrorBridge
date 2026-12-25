@@ -3,97 +3,441 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>MirrorBridge Mobile</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #080c12;
-      --panel: #101722;
-      --border: #1e293b;
-      --accent: #22d3ee;
-      --ok: #34d399;
-      --warn: #fbbf24;
-      --danger: #f43f5e;
-      --text: #e6edf3;
-      --muted: #8b9bb4;
+      --bg: #000000;
+      --surface: #0f1013;
+      --surface-raised: #17191d;
+      --surface-input: #08090c;
+      --border: #23252b;
+      --border-strong: #32353f;
+      --text-primary: #f5f5f7;
+      --text-secondary: #a1a1a6;
+      --text-tertiary: #6e6e73;
+      --accent: #0047ff;
+      --accent-text: #5b8cff;
+      --accent-hover: #1a5cff;
+      --accent-soft: rgba(0, 71, 255, 0.18);
+      --success: #34c759;
+      --success-soft: rgba(52, 199, 89, 0.14);
+      --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.14);
+      --error: #ff6b6b;
+      --error-soft: rgba(255, 107, 107, 0.14);
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      --font-display: "Inter Tight", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
     html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%;
-      background: var(--bg); color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-      overflow: hidden; overscroll-behavior: none;
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text-primary);
+      color-scheme: dark;
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overflow: hidden;
+      overscroll-behavior: none;
     }
+
+    ::selection {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent-text);
+      outline-offset: 3px;
+    }
+
+    button:focus:not(:focus-visible) {
+      outline: none;
+    }
+
     /* dvh follows Safari's collapsing toolbars; 100% is the fallback for older browsers */
-    #app { display: flex; flex-direction: column; height: 100%; height: 100dvh; width: 100%; }
-    #fsVideo { position: absolute; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; }
-    #notice {
-      position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 30;
-      width: max-content; max-width: 88%; padding: 10px 14px; border-radius: 10px; display: none;
-      background: rgba(16,23,34,0.95); border: 1px solid var(--border); font-size: 13px; line-height: 1.4;
-      text-align: center;
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      height: 100dvh;
+      width: 100%;
+      background: var(--bg);
     }
+
+    #fsVideo,
+    #keepAwakeVideo {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0.004;
+      pointer-events: none;
+      left: -4px;
+      top: -4px;
+    }
+
     header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: max(10px, env(safe-area-inset-top)) 14px 10px;
-      background: rgba(16,23,34,0.92); border-bottom: 1px solid var(--border);
-      z-index: 20; transition: transform 0.2s ease, opacity 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: max(10px, env(safe-area-inset-top)) 16px 10px;
+      background: rgba(0, 0, 0, 0.78);
+      -webkit-backdrop-filter: blur(20px) saturate(1.3);
+      backdrop-filter: blur(20px) saturate(1.3);
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
+      transition: transform 0.24s var(--ease), opacity 0.24s var(--ease);
     }
-    header.hidden { transform: translateY(-100%); opacity: 0; pointer-events: none; position: absolute; width: 100%; }
-    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; letter-spacing: 0.2px; }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 10px var(--warn); }
-    .dot.live { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
-    .dot.err { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
+
+    header.hidden {
+      transform: translateY(-100%);
+      opacity: 0;
+      pointer-events: none;
+      position: absolute;
+      width: 100%;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-tertiary);
+      flex-shrink: 0;
+      transition: background 0.2s var(--ease);
+    }
+    .dot.live { background: var(--success); }
+    .dot.warn { background: var(--warn); }
+    .dot.err { background: var(--error); }
+
     .pill {
-      font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      padding: 4px 8px; border-radius: 999px; background: #0b111b; border: 1px solid var(--border);
-      color: var(--muted);
+      font-size: 11px;
+      font-family: var(--font-mono);
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      font-variant-numeric: tabular-nums;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      white-space: nowrap;
     }
+
+    .pill.awake {
+      border-color: rgba(0, 71, 255, 0.45);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
     #stage {
-      position: relative; flex: 1; display: flex; align-items: center; justify-content: center;
-      background: #000; overflow: hidden;
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      overflow: hidden;
     }
+
+    /* Subtle Archytas dot grid behind connect card only */
+    #stage.idle-grid {
+      background-image:
+        radial-gradient(640px circle at 50% 32%, rgba(0, 71, 255, 0.14), transparent 70%),
+        radial-gradient(circle, rgba(35, 37, 43, 0.72) 1px, transparent 1px);
+      background-size: 100% 100%, 24px 24px;
+    }
+
     #screenImg {
-      width: 100%; height: 100%; object-fit: contain; display: none; user-select: none;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: none;
+      user-select: none;
+      -webkit-user-select: none;
     }
     #screenImg.fill { object-fit: cover; }
+
+    #notice {
+      position: absolute;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 30;
+      width: max-content;
+      max-width: 88%;
+      padding: 10px 16px;
+      border-radius: 999px;
+      display: none;
+      background: rgba(15, 16, 19, 0.94);
+      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      line-height: 1.4;
+      text-align: center;
+    }
+
+    #audioUnlockBanner {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 35;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      border: 1px solid var(--accent-hover);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    #reconnectBanner {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 34;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(15, 16, 19, 0.92);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: var(--warn);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
     #shutter {
-      position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
-      background: #070b11; z-index: 15; text-align: center; padding: 24px;
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      z-index: 15;
+      text-align: center;
+      padding: 28px;
     }
     #shutter.active { display: flex; }
+
+    .shutter-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--error-soft);
+      border: 1px solid rgba(255, 107, 107, 0.35);
+      color: var(--error);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+
     #connectCard {
-      width: min(360px, 92vw); background: var(--panel); border: 1px solid var(--border);
-      border-radius: 16px; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      width: min(380px, 92vw);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 26px 24px;
     }
-    #connectCard h1 { margin: 0 0 6px; font-size: 18px; }
-    #connectCard p { margin: 0 0 16px; font-size: 13px; color: var(--muted); line-height: 1.45; }
-    label { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
-    input {
-      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);
-      background: #080d14; color: var(--text); font-size: 18px; letter-spacing: 0.2em;
-      font-family: ui-monospace, monospace; text-align: center; margin-bottom: 12px;
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-tertiary);
+      margin-bottom: 10px;
     }
-    button {
-      border: 1px solid var(--border); background: #162233; color: var(--text);
-      padding: 10px 14px; border-radius: 10px; font-weight: 600; font-size: 13px; cursor: pointer;
+
+    #connectCard h1 {
+      margin: 0 0 8px;
+      font-family: var(--font-display);
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
     }
-    button.primary {
-      width: 100%; background: linear-gradient(135deg, #0891b2, #22d3ee); color: #041017; border: none; padding: 12px;
+
+    #connectCard p {
+      margin: 0 0 20px;
       font-size: 14px;
+      color: var(--text-secondary);
+      line-height: 1.5;
     }
-    button.active { border-color: var(--accent); color: var(--accent); background: rgba(34,211,238,0.12); }
+
+    label {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 8px;
+    }
+
+    input {
+      width: 100%;
+      height: 52px;
+      padding: 0 20px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-input);
+      color: var(--text-primary);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 0.24em;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+      margin-bottom: 14px;
+      outline: 3px solid transparent;
+      transition: border-color 0.2s var(--ease), outline-color 0.2s var(--ease);
+    }
+
+    input:focus {
+      border-color: var(--accent);
+      outline-color: var(--accent-soft);
+    }
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-primary);
+      padding: 9px 15px;
+      border-radius: 999px;
+      font-family: var(--font-sans);
+      font-weight: 500;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+    }
+
+    button:hover {
+      border-color: var(--text-tertiary);
+      background: var(--surface-raised);
+    }
+
+    button.primary {
+      width: 100%;
+      height: 48px;
+      background: var(--accent);
+      color: #ffffff;
+      border: 1px solid transparent;
+      padding: 0 24px;
+      font-size: 15px;
+      font-weight: 500;
+    }
+
+    button.primary:hover {
+      background: var(--accent-hover);
+      border-color: transparent;
+    }
+
+    button.active {
+      border-color: rgba(0, 71, 255, 0.55);
+      color: var(--accent-text);
+      background: var(--accent-soft);
+    }
+
+    button.danger {
+      border-color: rgba(255, 107, 107, 0.35);
+      color: var(--error);
+      background: var(--error-soft);
+    }
+
     footer {
-      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
-      padding: 10px 14px max(12px, env(safe-area-inset-bottom));
-      background: rgba(16,23,34,0.94); border-top: 1px solid var(--border);
-      z-index: 20; transition: transform 0.2s ease, opacity 0.2s ease;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+      background: rgba(0, 0, 0, 0.84);
+      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border);
+      z-index: 20;
+      transition: transform 0.24s var(--ease), opacity 0.24s var(--ease);
     }
-    footer.hidden { transform: translateY(100%); opacity: 0; pointer-events: none; position: absolute; bottom: 0; width: 100%; }
-    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
-    #errorBox { color: var(--danger); font-size: 12px; min-height: 18px; margin-top: 8px; text-align: center; }
-    .hint { font-size: 11px; color: var(--muted); }
+
+    footer.hidden {
+      transform: translateY(100%);
+      opacity: 0;
+      pointer-events: none;
+      position: absolute;
+      bottom: 0;
+      width: 100%;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    #errorBox {
+      color: var(--error);
+      font-size: 12.5px;
+      min-height: 18px;
+      margin-top: 10px;
+      text-align: center;
+    }
+
+    .hint {
+      font-size: 11.5px;
+      color: var(--text-tertiary);
+    }
   </style>
 </head>
 <body>
@@ -104,26 +448,37 @@
         <span>MirrorBridge</span>
       </div>
       <div style="display:flex;gap:6px;align-items:center">
+        <span class="pill" id="awakePill" style="display:none">AWAKE</span>
         <span class="pill" id="statsPill">IDLE</span>
-        <button id="btnHideChrome" style="padding:5px 9px;font-size:11px">Clean View</button>
+        <button id="btnHideChrome" style="padding:5px 11px;font-size:11.5px">Clean View</button>
       </div>
     </header>
 
-    <main id="stage">
+    <main id="stage" class="idle-grid">
       <img id="screenImg" alt="PC Screen Feed" />
       <video id="fsVideo" muted playsinline></video>
+      <video id="keepAwakeVideo" muted playsinline loop></video>
+
+      <button id="audioUnlockBanner" type="button">Tap to Resume PC Mic Audio</button>
+      <div id="reconnectBanner" role="status">Reconnecting to PC...</div>
       <div id="notice" role="status"></div>
+
       <div id="shutter">
-        <div style="font-size:28px;margin-bottom:8px">&#128274;</div>
-        <div style="font-weight:700;font-size:16px;margin-bottom:4px">Privacy Shutter Active</div>
-        <div style="color:var(--muted);font-size:13px">PC screen feed is temporarily blanked from the desktop HUD.</div>
+        <div class="shutter-badge">Privacy Shutter</div>
+        <div style="font-family:var(--font-display);font-weight:600;font-size:22px;letter-spacing:-0.02em;margin-bottom:6px">
+          Screen feed paused
+        </div>
+        <div style="color:var(--text-secondary);font-size:13.5px;max-width:300px;line-height:1.5">
+          Your PC display is blanked from the desktop HUD and hidden from mobile Live AI.
+        </div>
       </div>
 
       <div id="connectCard">
-        <h1>Connect to PC Screen</h1>
-        <p>Zero-install web bridge for iOS Safari &amp; Android Chrome. Tap screen anytime during streaming to toggle clean fullscreen mode for Gemini Live / ChatGPT Screen Share.</p>
+        <div class="eyebrow">Instant Mobile Bridge</div>
+        <h1>Connect to your PC</h1>
+        <p>Zero-install screen and audio viewer for iOS Safari &amp; Android Chrome. Keeps your display and mic link awake during Gemini Live &amp; ChatGPT Screen Share.</p>
         <label for="pinInput">6-Digit Pairing PIN</label>
-        <input id="pinInput" maxlength="6" inputmode="numeric" placeholder="000000" />
+        <input id="pinInput" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" />
         <button class="primary" id="btnConnect">Connect Bridge</button>
         <div id="errorBox"></div>
       </div>
@@ -131,13 +486,13 @@
 
     <footer id="bottomBar" style="display:none">
       <div class="btn-row">
-        <button id="btnAudio" class="active">PC Mic Audio: ON</button>
-        <button id="btnCaptions">Captions → PC: OFF</button>
+        <button id="btnAudio" class="active">PC Mic: ON</button>
+        <button id="btnCaptions">Captions: OFF</button>
         <button id="btnFit">Fit: Contain</button>
         <button id="btnFullscreen">Fullscreen</button>
-        <button id="btnDisconnect" style="color:var(--danger)">Disconnect</button>
+        <button id="btnDisconnect" class="danger">Disconnect</button>
       </div>
-      <span class="hint">Tap video to hide controls before starting Gemini / ChatGPT Screen Share</span>
+      <span class="hint">Tap screen to toggle clean view before starting Gemini / ChatGPT Screen Share</span>
     </footer>
   </div>
 
@@ -150,10 +505,12 @@
     const btnConnect = document.getElementById("btnConnect");
     const errorBox = document.getElementById("errorBox");
     const connectCard = document.getElementById("connectCard");
+    const stageEl = document.getElementById("stage");
     const screenImg = document.getElementById("screenImg");
     const shutterEl = document.getElementById("shutter");
     const statusDot = document.getElementById("statusDot");
     const statsPill = document.getElementById("statsPill");
+    const awakePill = document.getElementById("awakePill");
     const topBar = document.getElementById("topBar");
     const bottomBar = document.getElementById("bottomBar");
     const btnAudio = document.getElementById("btnAudio");
@@ -162,6 +519,11 @@
     const btnFullscreen = document.getElementById("btnFullscreen");
     const btnDisconnect = document.getElementById("btnDisconnect");
     const btnHideChrome = document.getElementById("btnHideChrome");
+    const audioUnlockBanner = document.getElementById("audioUnlockBanner");
+    const reconnectBanner = document.getElementById("reconnectBanner");
+    const fsVideo = document.getElementById("fsVideo");
+    const keepAwakeVideo = document.getElementById("keepAwakeVideo");
+    const noticeEl = document.getElementById("notice");
 
     const params = new URLSearchParams(window.location.search);
     if (params.get("pin")) {
@@ -169,46 +531,233 @@
     }
 
     let ws = null;
+    let activePin = "";
+    let userDisconnected = true;
+    let isAuthenticated = false;
+    let reconnectAttempt = 0;
+    let reconnectTimer = 0;
+    let heartbeatTimer = 0;
+    let lastServerRxMs = 0;
+
     let audioCtx = null;
     let nextPlayTime = 0;
     let audioEnabled = true;
-    let lastObjectUrl = null;
+    let lastPcmPlayMs = 0;
+    let audioKeepaliveTimer = 0;
+
+    let displayedObjectUrl = null;
+    let pendingObjectUrl = null;
     let framesInSec = 0;
     let fpsDisplay = 0;
     let rttMs = 0;
     let chromeHidden = false;
-    let wakeLock = null;
     let gotFrame = false;
     let noFrameTimer = 0;
+
+    // Dual screen keep-awake state (W3C Wake Lock + non-HTTPS video loop fallback)
+    let wakeLock = null;
+    let keepAwakeCanvas = null;
+    let keepAwakePulseTimer = 0;
+    let keepAwakeTick = 0;
 
     setInterval(() => {
       fpsDisplay = framesInSec;
       framesInSec = 0;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        statsPill.textContent = `${fpsDisplay} FPS • ${rttMs}ms`;
+      if (ws && ws.readyState === WebSocket.OPEN && isAuthenticated) {
+        statsPill.textContent = `${fpsDisplay} FPS · ${rttMs}ms`;
       }
     }, 1000);
 
+    // --- Dual Screen Keep-Awake (works over BOTH https/localhost AND plain http:// LAN) ---
+    function updateAwakeBadge() {
+      const active = !userDisconnected && (Boolean(wakeLock) || (!keepAwakeVideo.paused && keepAwakeVideo.readyState >= 2));
+      awakePill.style.display = active ? "inline-block" : "none";
+      awakePill.classList.toggle("awake", active);
+    }
+
     async function requestWakeLock() {
+      if (userDisconnected) return;
       try {
-        if ("wakeLock" in navigator) {
-          wakeLock = await navigator.wakeLock.request("screen");
+        if ("wakeLock" in navigator && navigator.wakeLock) {
+          if (wakeLock && !wakeLock.released) return;
+          const lock = await navigator.wakeLock.request("screen");
+          wakeLock = lock;
+          lock.addEventListener("release", () => {
+            if (wakeLock === lock) wakeLock = null;
+            updateAwakeBadge();
+            if (!userDisconnected && document.visibilityState === "visible") {
+              setTimeout(requestWakeLock, 400);
+            }
+          });
+          updateAwakeBadge();
+        }
+      } catch (_) {
+        // Expected on non-HTTPS LAN URLs (http://192.168.x.x:7878) — handled by keepAwakeVideo below.
+      }
+    }
+
+    function startNoSleepVideo() {
+      if (userDisconnected) return;
+      try {
+        if (!keepAwakeCanvas) {
+          const c = document.createElement("canvas");
+          c.width = 2;
+          c.height = 2;
+          if (!c.captureStream) return;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#000000";
+          ctx.fillRect(0, 0, 2, 2);
+          keepAwakeCanvas = c;
+          keepAwakeVideo.srcObject = c.captureStream(1);
+        }
+        if (!keepAwakePulseTimer) {
+          keepAwakePulseTimer = setInterval(() => {
+            if (!keepAwakeCanvas || userDisconnected) return;
+            const ctx = keepAwakeCanvas.getContext("2d");
+            keepAwakeTick = (keepAwakeTick + 1) & 1;
+            ctx.fillStyle = keepAwakeTick ? "#010101" : "#000000";
+            ctx.fillRect(0, 0, 2, 2);
+          }, 1000);
+        }
+        const p = keepAwakeVideo.play();
+        if (p && p.then) {
+          p.then(updateAwakeBadge).catch(() => {});
+        } else {
+          updateAwakeBadge();
         }
       } catch (_) {}
+    }
+
+    function stopKeepAwake() {
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        wakeLock = null;
+      }
+      if (keepAwakePulseTimer) {
+        clearInterval(keepAwakePulseTimer);
+        keepAwakePulseTimer = 0;
+      }
+      try {
+        keepAwakeVideo.pause();
+      } catch (_) {}
+      updateAwakeBadge();
+    }
+
+    // --- AudioContext Anti-Suspend & Keepalive Engine ---
+    function syncAudioBanner() {
+      const needsTap = Boolean(
+        !userDisconnected &&
+        isAuthenticated &&
+        audioEnabled &&
+        audioCtx &&
+        audioCtx.state !== "running"
+      );
+      audioUnlockBanner.style.display = needsTap ? "inline-flex" : "none";
     }
 
     function ensureAudioCtx() {
       if (!audioCtx) {
         const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) audioCtx = new AC({ sampleRate: 16000 });
+        if (AC) {
+          audioCtx = new AC({ sampleRate: 16000 });
+          audioCtx.onstatechange = () => {
+            if (!userDisconnected && audioEnabled && audioCtx && audioCtx.state !== "running") {
+              audioCtx.resume().then(syncAudioBanner).catch(syncAudioBanner);
+            } else {
+              syncAudioBanner();
+            }
+          };
+        }
       }
-      if (audioCtx && audioCtx.state === "suspended") {
-        audioCtx.resume().catch(() => {});
+      if (audioCtx && audioCtx.state !== "running") {
+        audioCtx.resume().then(syncAudioBanner).catch(syncAudioBanner);
+      } else {
+        syncAudioBanner();
       }
     }
 
+    // Periodic silent 2ms frame keeps mobile Chrome/Safari from reclaiming an idle AudioContext
+    // during quiet pauses when the PC mic noise gate is closed.
+    function startAudioKeepalive() {
+      stopAudioKeepalive();
+      audioKeepaliveTimer = setInterval(() => {
+        if (userDisconnected || !isAuthenticated || !audioEnabled) return;
+        if (!audioCtx) {
+          ensureAudioCtx();
+          return;
+        }
+        if (audioCtx.state !== "running") {
+          audioCtx.resume().then(syncAudioBanner).catch(syncAudioBanner);
+          return;
+        }
+        if (Date.now() - lastPcmPlayMs >= 3200) {
+          try {
+            const silentBuf = audioCtx.createBuffer(1, 32, audioCtx.sampleRate || 16000);
+            const src = audioCtx.createBufferSource();
+            src.buffer = silentBuf;
+            src.connect(audioCtx.destination);
+            src.start();
+          } catch (_) {}
+        }
+      }, 3500);
+    }
+
+    function stopAudioKeepalive() {
+      if (audioKeepaliveTimer) {
+        clearInterval(audioKeepaliveTimer);
+        audioKeepaliveTimer = 0;
+      }
+      audioUnlockBanner.style.display = "none";
+    }
+
+    function wakeSessionOnInteraction() {
+      if (userDisconnected) return;
+      requestWakeLock();
+      startNoSleepVideo();
+      if (audioEnabled) ensureAudioCtx();
+    }
+
+    audioUnlockBanner.addEventListener("click", (e) => {
+      e.stopPropagation();
+      wakeSessionOnInteraction();
+    });
+
+    // Any touch/pointer on the screen silently keeps AudioContext and Wake Lock alive
+    document.addEventListener("pointerdown", wakeSessionOnInteraction, { passive: true });
+    document.addEventListener("touchstart", wakeSessionOnInteraction, { passive: true });
+
+    // Re-acquire wake lock, restart silent video, resume AudioContext, and verify WS when returning
+    // from Gemini Live / ChatGPT Screen Share picker or notification shade.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && !userDisconnected) {
+        requestWakeLock();
+        startNoSleepVideo();
+        if (audioEnabled) ensureAudioCtx();
+        if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+          scheduleReconnect(0);
+        } else if (ws.readyState === WebSocket.OPEN && isAuthenticated) {
+          // Immediately probe liveness on resume
+          try { ws.send(JSON.stringify({ type: "ping", ts_ms: Date.now() })); } catch (_) {}
+        }
+      }
+    });
+
+    window.addEventListener("focus", wakeSessionOnInteraction);
+    window.addEventListener("pageshow", wakeSessionOnInteraction);
+    window.addEventListener("online", () => {
+      if (!userDisconnected && (!ws || ws.readyState !== WebSocket.OPEN)) {
+        scheduleReconnect(0);
+      }
+    });
+
     function playPcm16(u8Slice) {
-      if (!audioEnabled || !audioCtx) return;
+      if (!audioEnabled) return;
+      if (!audioCtx) ensureAudioCtx();
+      if (!audioCtx) return;
+      if (audioCtx.state !== "running") {
+        audioCtx.resume().then(syncAudioBanner).catch(syncAudioBanner);
+        return;
+      }
       const sampleCount = Math.floor(u8Slice.byteLength / 2);
       if (sampleCount === 0) return;
       const view = new DataView(u8Slice.buffer, u8Slice.byteOffset, sampleCount * 2);
@@ -226,27 +775,34 @@
       }
       src.start(nextPlayTime);
       nextPlayTime += buf.duration;
+      lastPcmPlayMs = Date.now();
     }
 
+    // --- Optional Browser Speech Recognition -> PC Captions ---
     let speechRec = null;
     let captionsEnabled = false;
+    let speechRestartTimer = 0;
+
     function stopPhoneCaptions() {
       captionsEnabled = false;
-      btnCaptions.textContent = "Captions → PC: OFF";
+      clearTimeout(speechRestartTimer);
+      speechRestartTimer = 0;
+      btnCaptions.textContent = "Captions: OFF";
       btnCaptions.classList.remove("active");
       if (speechRec) {
         try { speechRec.stop(); } catch (_) {}
         speechRec = null;
       }
     }
+
     function startPhoneCaptions() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) {
-        statsPill.textContent = "NO BROWSER STT";
+        showNotice("Browser speech captions require Chrome/Edge or the native Android app.", 4500);
         return;
       }
       captionsEnabled = true;
-      btnCaptions.textContent = "Captions → PC: ON";
+      btnCaptions.textContent = "Captions: ON";
       btnCaptions.classList.add("active");
       speechRec = new SR();
       speechRec.continuous = true;
@@ -260,13 +816,24 @@
           ws.send(JSON.stringify({ type: "caption", speaker: "ai", text, is_final: Boolean(last.isFinal) }));
         }
       };
+      speechRec.onerror = (ev) => {
+        if (ev && (ev.error === "not-allowed" || ev.error === "service-not-allowed")) {
+          stopPhoneCaptions();
+        }
+      };
       speechRec.onend = () => {
-        if (captionsEnabled && ws && ws.readyState === WebSocket.OPEN) {
-          try { speechRec.start(); } catch (_) {}
+        if (captionsEnabled && !userDisconnected) {
+          clearTimeout(speechRestartTimer);
+          speechRestartTimer = setTimeout(() => {
+            if (captionsEnabled && speechRec && ws && ws.readyState === WebSocket.OPEN) {
+              try { speechRec.start(); } catch (_) {}
+            }
+          }, 350);
         }
       };
       try { speechRec.start(); } catch (_) {}
     }
+
     btnCaptions.addEventListener("click", () => {
       if (captionsEnabled) stopPhoneCaptions(); else startPhoneCaptions();
     });
@@ -277,14 +844,21 @@
       bottomBar.classList.toggle("hidden", hidden);
     }
 
-    screenImg.addEventListener("click", () => setChromeHidden(!chromeHidden));
+    screenImg.addEventListener("click", () => {
+      wakeSessionOnInteraction();
+      setChromeHidden(!chromeHidden);
+    });
     btnHideChrome.addEventListener("click", () => setChromeHidden(true));
 
     btnAudio.addEventListener("click", () => {
       audioEnabled = !audioEnabled;
-      btnAudio.textContent = audioEnabled ? "PC Mic Audio: ON" : "PC Mic Audio: OFF";
+      btnAudio.textContent = audioEnabled ? "PC Mic: ON" : "PC Mic: OFF";
       btnAudio.classList.toggle("active", audioEnabled);
-      if (audioEnabled) ensureAudioCtx();
+      if (audioEnabled) {
+        ensureAudioCtx();
+      } else {
+        audioUnlockBanner.style.display = "none";
+      }
     });
 
     btnFit.addEventListener("click", () => {
@@ -292,21 +866,15 @@
       btnFit.textContent = isFill ? "Fit: Cover" : "Fit: Contain";
     });
 
-    // --- Fullscreen -------------------------------------------------------------------------
-    // Android, iPad and desktop browsers can make the page itself fullscreen. iPhone Safari only
-    // allows it for <video>, so there the frames are also drawn to a canvas that feeds a video.
-    // If neither works, hide our own controls so the picture gets all the space Safari gives us.
+    // --- Fullscreen (Android/Desktop page fullscreen + iPhone Safari video fullscreen fallback) ---
     const rootEl = document.documentElement;
     const requestPageFullscreen = rootEl.requestFullscreen || rootEl.webkitRequestFullscreen;
     const exitPageFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
     const pageFullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
-    // iPhone browsers may expose the page API and still refuse it, so keep the video ready there too.
     const isIPhone = /iPhone|iPod/i.test(navigator.userAgent);
     const isStandalone = navigator.standalone === true ||
       window.matchMedia("(display-mode: standalone)").matches;
 
-    const fsVideo = document.getElementById("fsVideo");
-    const noticeEl = document.getElementById("notice");
     let fsCanvas = null;
     let noticeTimer = 0;
 
@@ -317,7 +885,6 @@
       noticeTimer = setTimeout(() => { noticeEl.style.display = "none"; }, ms);
     }
 
-    // Must be called from a tap so Safari allows playback.
     function prepareVideoFullscreen() {
       if ((requestPageFullscreen && !isIPhone) || fsCanvas || !fsVideo.webkitEnterFullscreen) return;
       const canvas = document.createElement("canvas");
@@ -338,23 +905,40 @@
       }
       const ctx = fsCanvas.getContext("2d");
       if (shutterEl.classList.contains("active")) {
-        ctx.fillStyle = "#070b11";
+        ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, fsCanvas.width, fsCanvas.height);
       } else {
         ctx.drawImage(screenImg, 0, 0);
       }
     }
-    screenImg.addEventListener("load", drawVideoFrame);
-    new MutationObserver(drawVideoFrame).observe(shutterEl, { attributes: true, attributeFilter: ["class"] });
-    // Safari may pause the video when leaving fullscreen; keep it ready for the next tap.
-    fsVideo.addEventListener("webkitendfullscreen", () => { fsVideo.play().catch(() => {}); });
 
-    // There is nothing to pause in a live view, and a paused picture looks like a frozen connection.
+    // Safe blob URL lifecycle: revoke previously displayed URL only after new frame finishes loading
+    screenImg.addEventListener("load", () => {
+      if (pendingObjectUrl) {
+        if (displayedObjectUrl && displayedObjectUrl !== pendingObjectUrl) {
+          URL.revokeObjectURL(displayedObjectUrl);
+        }
+        displayedObjectUrl = pendingObjectUrl;
+        pendingObjectUrl = null;
+      }
+      drawVideoFrame();
+    });
+    screenImg.addEventListener("error", () => {
+      if (pendingObjectUrl) {
+        URL.revokeObjectURL(pendingObjectUrl);
+        pendingObjectUrl = null;
+      }
+    });
+
+    new MutationObserver(drawVideoFrame).observe(shutterEl, { attributes: true, attributeFilter: ["class"] });
+    fsVideo.addEventListener("webkitendfullscreen", () => {
+      fsVideo.play().catch(() => {});
+      if (!userDisconnected) startNoSleepVideo();
+    });
     fsVideo.addEventListener("pause", () => {
       if (fsVideo.webkitDisplayingFullscreen) fsVideo.play().catch(() => {});
     });
 
-    // Turning the phone sideways gives the picture the whole page without a tap.
     const phoneLandscape = window.matchMedia("(orientation: landscape) and (max-height: 500px)");
     let hiddenByRotation = false;
     function onRotate() {
@@ -373,7 +957,7 @@
       setChromeHidden(true);
       showNotice(isStandalone
         ? "Tap the screen to show controls."
-        : "Tap the screen to show controls. To remove the browser's bars, tap Share, then Add to Home Screen, and open MirrorBridge from there.");
+        : "Tap the screen to show controls. To remove browser bars, tap Share → Add to Home Screen.");
     }
 
     function enterVideoFullscreen() {
@@ -400,6 +984,7 @@
       if (pageFullscreenElement()) exitPageFullscreen.call(document);
       else enterFullscreen();
     });
+
     function onFullscreenChange() {
       const on = Boolean(pageFullscreenElement());
       btnFullscreen.textContent = on ? "Exit Fullscreen" : "Fullscreen";
@@ -408,31 +993,103 @@
     document.addEventListener("fullscreenchange", onFullscreenChange);
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
+    // --- Heartbeat, Stale-Socket Watchdog & Exponential Auto-Reconnect ---
+    function stopHeartbeat() {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = 0;
+      }
+    }
+
+    function startHeartbeat() {
+      stopHeartbeat();
+      heartbeatTimer = setInterval(() => {
+        if (!ws || ws.readyState !== WebSocket.OPEN || !isAuthenticated) return;
+        const now = Date.now();
+        if (lastServerRxMs > 0 && now - lastServerRxMs > 12000) {
+          // Half-open dead Wi-Fi socket — force close so auto-reconnect recovers immediately
+          try { ws.close(); } catch (_) {}
+          return;
+        }
+        try {
+          ws.send(JSON.stringify({ type: "ping", ts_ms: now }));
+        } catch (_) {}
+      }, 3000);
+    }
+
+    function clearDisplayedUiToLogin(statusLabel) {
+      clearTimeout(noFrameTimer);
+      stopHeartbeat();
+      stopAudioKeepalive();
+      stopKeepAwake();
+      reconnectBanner.style.display = "none";
+      noticeEl.style.display = "none";
+      if (pageFullscreenElement()) exitPageFullscreen.call(document);
+      if (fsVideo.webkitDisplayingFullscreen) fsVideo.webkitExitFullscreen();
+      statusDot.className = "dot err";
+      statsPill.textContent = statusLabel;
+      screenImg.style.display = "none";
+      bottomBar.style.display = "none";
+      shutterEl.classList.remove("active");
+      stageEl.classList.add("idle-grid");
+      setChromeHidden(false);
+      connectCard.style.display = "block";
+      stopPhoneCaptions();
+    }
+
+    function scheduleReconnect(customDelayMs) {
+      if (userDisconnected || !activePin) return;
+      clearTimeout(reconnectTimer);
+      const delayMs = typeof customDelayMs === "number"
+        ? customDelayMs
+        : Math.min(6000, 1000 * Math.pow(2, Math.min(reconnectAttempt, 3)));
+      reconnectAttempt++;
+      statusDot.className = "dot warn";
+      statsPill.textContent = "RECONNECTING";
+      if (connectCard.style.display === "none") {
+        reconnectBanner.textContent = `Reconnecting in ${Math.max(1, Math.round(delayMs / 1000))}s...`;
+        reconnectBanner.style.display = "inline-flex";
+      }
+      reconnectTimer = setTimeout(() => {
+        if (!userDisconnected) openSocket(activePin);
+      }, delayMs);
+    }
+
     btnDisconnect.addEventListener("click", () => {
-      if (ws) ws.close();
+      userDisconnected = true;
+      activePin = "";
+      clearTimeout(reconnectTimer);
+      if (ws) {
+        try { ws.close(1000, "user_disconnect"); } catch (_) {}
+        ws = null;
+      }
+      clearDisplayedUiToLogin("DISCONNECTED");
     });
 
-    function connect() {
-      const pin = pinInput.value.trim();
-      if (pin.length !== 6) {
-        errorBox.textContent = "Enter the 6-digit PIN displayed on your PC.";
-        return;
+    function openSocket(pin) {
+      clearTimeout(reconnectTimer);
+      stopHeartbeat();
+      if (ws) {
+        const prev = ws;
+        ws = null;
+        try { prev.onclose = null; prev.onerror = null; prev.close(); } catch (_) {}
       }
-      errorBox.textContent = "";
-      ensureAudioCtx();
-      requestWakeLock();
-      prepareVideoFullscreen();
 
+      isAuthenticated = false;
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${proto}://${location.host}/ws`);
-      ws.binaryType = "arraybuffer";
-      statusDot.className = "dot";
-      statsPill.textContent = "CONNECTING...";
+      const socket = new WebSocket(`${proto}://${location.host}/ws`);
+      socket.binaryType = "arraybuffer";
+      ws = socket;
 
-      ws.onopen = () => {
+      statusDot.className = "dot warn";
+      statsPill.textContent = reconnectAttempt > 0 ? "RECONNECTING" : "CONNECTING";
+
+      socket.onopen = () => {
+        if (ws !== socket) return;
+        lastServerRxMs = Date.now();
         const ua = navigator.userAgent;
         const platform = /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Android/i.test(ua) ? "android" : "web";
-        ws.send(JSON.stringify({
+        socket.send(JSON.stringify({
           type: "hello",
           pin,
           device_name: platform === "ios" ? "iPhone Safari" : platform === "android" ? "Android Browser" : "Mobile Web",
@@ -447,28 +1104,45 @@
         }));
       };
 
-      ws.onmessage = (ev) => {
+      socket.onmessage = (ev) => {
+        if (ws !== socket) return;
+        lastServerRxMs = Date.now();
+
         if (typeof ev.data === "string") {
-          const msg = JSON.parse(ev.data);
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch (_) { return; }
+
           if (msg.type === "auth_ok") {
+            isAuthenticated = true;
+            reconnectAttempt = 0;
+            reconnectBanner.style.display = "none";
             statusDot.className = "dot live";
             connectCard.style.display = "none";
+            stageEl.classList.remove("idle-grid");
             screenImg.style.display = "block";
             bottomBar.style.display = "flex";
             onRotate();
+            startHeartbeat();
+            startAudioKeepalive();
+            requestWakeLock();
+            startNoSleepVideo();
+            syncAudioBanner();
+
             gotFrame = false;
             clearTimeout(noFrameTimer);
             noFrameTimer = setTimeout(() => {
               if (!gotFrame && !shutterEl.classList.contains("active")) {
-                showNotice("No picture from the computer yet. On a Mac, check that MirrorBridge is allowed under Screen & System Audio Recording.", 15000);
+                showNotice("No picture from the computer yet. On macOS, check Screen & System Audio Recording permission.", 12000);
               }
             }, 4000);
             shutterEl.classList.toggle("active", Boolean(msg.config && msg.config.shutter_active));
           } else if (msg.type === "auth_err") {
-            statusDot.className = "dot err";
-            errorBox.textContent = "Invalid PIN — check the desktop HUD.";
+            userDisconnected = true;
+            activePin = "";
+            errorBox.textContent = "Invalid PIN — check the 6-digit PIN in MirrorBridge Desktop.";
+            clearDisplayedUiToLogin("AUTH ERROR");
           } else if (msg.type === "ping") {
-            ws.send(JSON.stringify({ type: "pong", ts_ms: msg.ts_ms }));
+            socket.send(JSON.stringify({ type: "pong", ts_ms: msg.ts_ms }));
           } else if (msg.type === "pong") {
             rttMs = Math.max(0, Date.now() - msg.ts_ms);
           } else if (msg.type === "shutter") {
@@ -486,37 +1160,71 @@
         if (msgType === MSG_VIDEO_JPEG) {
           const blob = new Blob([payload], { type: "image/jpeg" });
           const url = URL.createObjectURL(blob);
+          if (pendingObjectUrl) URL.revokeObjectURL(pendingObjectUrl);
+          pendingObjectUrl = url;
           screenImg.src = url;
-          if (lastObjectUrl) URL.revokeObjectURL(lastObjectUrl);
-          lastObjectUrl = url;
           framesInSec++;
-          if (!gotFrame) { gotFrame = true; noticeEl.style.display = "none"; }
+          if (!gotFrame) {
+            gotFrame = true;
+            noticeEl.style.display = "none";
+          }
         } else if (msgType === MSG_AUDIO_PC_MIC) {
           playPcm16(payload);
         }
       };
 
-      ws.onclose = () => {
-        clearTimeout(noFrameTimer);
-        noticeEl.style.display = "none";
-        if (pageFullscreenElement()) exitPageFullscreen.call(document);
-        if (fsVideo.webkitDisplayingFullscreen) fsVideo.webkitExitFullscreen();
-        statusDot.className = "dot err";
-        statsPill.textContent = "DISCONNECTED";
-        screenImg.style.display = "none";
-        bottomBar.style.display = "none";
-        shutterEl.classList.remove("active");
-        setChromeHidden(false);
-        connectCard.style.display = "block";
-        stopPhoneCaptions();
-        if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+      socket.onerror = () => {
+        // onclose always follows and handles reconnection
       };
+
+      socket.onclose = (ev) => {
+        if (ws !== socket) return;
+        ws = null;
+        isAuthenticated = false;
+        stopHeartbeat();
+        clearTimeout(noFrameTimer);
+
+        if (ev && ev.code === 4001) {
+          userDisconnected = true;
+          activePin = "";
+          errorBox.textContent = "PIN changed on desktop — scan the updated QR code.";
+          clearDisplayedUiToLogin("PIN CHANGED");
+          return;
+        }
+
+        if (userDisconnected) {
+          clearDisplayedUiToLogin("DISCONNECTED");
+          return;
+        }
+
+        scheduleReconnect();
+      };
+    }
+
+    function connect() {
+      const pin = pinInput.value.trim();
+      if (pin.length !== 6) {
+        errorBox.textContent = "Enter the 6-digit PIN displayed on your PC.";
+        return;
+      }
+      errorBox.textContent = "";
+      userDisconnected = false;
+      activePin = pin;
+      reconnectAttempt = 0;
+
+      // Unlock AudioContext, screen wake lock, silent no-sleep video, and iOS fullscreen canvas
+      // directly inside the user tap gesture so mobile browsers allow continuous background-resilient playback.
+      ensureAudioCtx();
+      requestWakeLock();
+      startNoSleepVideo();
+      prepareVideoFullscreen();
+
+      openSocket(pin);
     }
 
     btnConnect.addEventListener("click", connect);
     pinInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
     if (pinInput.value.length === 6) {
-      // Auto-focus connect button for instant 1-tap connect (also unlocks iOS WebAudio on gesture)
       btnConnect.focus();
     }
   </script>

@@ -171,6 +171,7 @@ export interface PreviewFrameResponse {
   width: number;
   height: number;
   timestamp_ms: number;
+  unchanged?: boolean;
 }
 
 export interface MonitorInfo {

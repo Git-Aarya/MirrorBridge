@@ -7,5 +7,5 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
-    <color name="obsidian_bg">#080B10</color>
+    <color name="obsidian_bg">#000000</color>
 </resources>

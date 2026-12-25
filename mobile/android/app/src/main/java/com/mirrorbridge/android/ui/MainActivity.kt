@@ -111,7 +111,9 @@ class MainActivity : ComponentActivity() {
                 val ipcState by app.localIpcServer.state.collectAsStateWithLifecycle()
                 val captionRelayState by LiveCaptionAccessibilityService.state.collectAsStateWithLifecycle()
 
-                val keepAwake = isFullscreen || connectionState is ConnectionState.Connected
+                val keepAwake = isFullscreen || connectionState is ConnectionState.Connected ||
+                    connectionState is ConnectionState.Connecting ||
+                    connectionState is ConnectionState.Authenticating
                 LaunchedEffect(keepAwake) {
                     applyKeepScreenOn(keepAwake)
                 }
@@ -222,6 +224,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        app.bridgeClient.reconnectIfNeeded()
         captionAccessibilityEnabled = LiveCaptionAccessibilityService.isEnabledInSettings(this)
     }
 

@@ -99,6 +99,7 @@ public final class BridgeClient: ObservableObject {
     private var decodeTask: Task<Void, Never>?
     private var isDecodingVideoFrame = false
     private var userInitiatedDisconnect = false
+    private var lastReceivedAt = Date()
     private var reconnectAttempt = 0
     private var fpsWindowStart = Date()
     private var fpsWindowFrames = 0
@@ -119,6 +120,17 @@ public final class BridgeClient: ObservableObject {
         }
 
         startAppGroupIPCAndDarwinObservers()
+        resourceBox.foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.userInitiatedDisconnect else { return }
+                if self.reconnectTask != nil ||
+                    (self.state.isConnected && Date().timeIntervalSince(self.lastReceivedAt) > 14) {
+                    self.connect()
+                }
+            }
+        }
     }
 
     // MARK: - Pairing & Connection Control
@@ -158,6 +170,8 @@ public final class BridgeClient: ObservableObject {
         }
 
         syncSharedAppGroupConfig()
+        reconnectTask?.cancel()
+        reconnectTask = nil
         tearDownSocket(clearError: true)
 
         userInitiatedDisconnect = false
@@ -292,7 +306,13 @@ public final class BridgeClient: ObservableObject {
         guard let task = webSocketTask else { return }
         do {
             let json = try message.encodeToJSONString()
-            task.send(.string(json)) { _ in }
+            task.send(.string(json)) { [weak self] error in
+                guard let error else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.webSocketTask === task else { return }
+                    self.handleTransportError(error)
+                }
+            }
         } catch {
             // Encoding errors are prevented by strongly typed models.
         }
@@ -318,6 +338,7 @@ public final class BridgeClient: ObservableObject {
     }
 
     private func handleWebSocketMessage(_ message: URLSessionWebSocketTask.Message) {
+        lastReceivedAt = Date()
         switch message {
         case let .string(text):
             handleControlText(text)
@@ -439,6 +460,10 @@ public final class BridgeClient: ObservableObject {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 guard let self, !Task.isCancelled, self.state.isConnected else { return }
                 let now = BridgeProtocolConstants.currentTimestampMs()
+                if Date().timeIntervalSince(self.lastReceivedAt) > 14 {
+                    self.scheduleReconnect(reason: "Connection timed out")
+                    return
+                }
                 self.sendControlMessage(.ping(tsMs: now))
                 self.refreshReplayKitStatusFromAppGroup()
             }
@@ -488,6 +513,7 @@ public final class BridgeClient: ObservableObject {
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delaySeconds) * 1_000_000_000)
             guard let self, !Task.isCancelled, !self.userInitiatedDisconnect else { return }
+            self.reconnectTask = nil
             self.state = .connecting
             self.openWebSocket(url: wsURL, pin: trimmedPin)
         }
@@ -598,6 +624,7 @@ private final class ClientResourceBox: @unchecked Sendable {
     private var urlSession: URLSession?
     private var ipcServer: AppGroupAudioIPCServer?
     private var darwinObserver: DarwinBroadcastObserver?
+    var foregroundObserver: NSObjectProtocol?
 
     func setURLSession(_ session: URLSession?) {
         lock.lock()
@@ -624,6 +651,9 @@ private final class ClientResourceBox: @unchecked Sendable {
     }
 
     deinit {
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+        }
         setIPCServer(nil)
         setDarwinObserver(nil)
         setURLSession(nil)

@@ -80,7 +80,7 @@ export const TopStatusBar: React.FC<Props> = ({
 
       <div className="telemetry-strip">
         <div className="stat-chip" title="WebSocket round-trip latency to phone">
-          <Activity size={12} color="#22d3ee" />
+          <Activity size={12} color="var(--accent-text)" />
           RTT{" "}
           <strong style={{ "--stat-w": "6ch" } as React.CSSProperties}>
             {client ? `${Math.min(telemetry.rtt_ms, 9999)}ms` : "—"}

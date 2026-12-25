@@ -71,8 +71,8 @@ export const CaptionOverlayView: React.FC = () => {
       className={`caption-minimal ${hasText ? "has-text" : "empty"}`}
       style={{
         background: hasText
-          ? `rgba(10, 12, 16, ${settings.opacity})`
-          : "rgba(10, 12, 16, 0.28)",
+          ? `rgba(15, 16, 19, ${settings.opacity})`
+          : "rgba(15, 16, 19, 0.34)",
       }}
       onMouseDown={startDrag}
       data-tauri-drag-region

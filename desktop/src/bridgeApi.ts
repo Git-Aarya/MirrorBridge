@@ -136,7 +136,7 @@ export const bridgeApi = {
         web_url: url,
         deep_link_uri: `mirrorbridge://connect?host=192.168.1.42&port=7878&pin=${previewPin}&web=${url}`,
         usb_ws_url: "ws://127.0.0.1:7878/ws",
-        qr_svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#0b1017"/><rect x="12" y="12" width="24" height="24" fill="#e6edf3"/><rect x="64" y="12" width="24" height="24" fill="#e6edf3"/><rect x="12" y="64" width="24" height="24" fill="#e6edf3"/><rect x="44" y="44" width="12" height="12" fill="#22d3ee"/></svg>`,
+        qr_svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#0f1013"/><rect x="12" y="12" width="24" height="24" fill="#f5f5f7"/><rect x="64" y="12" width="24" height="24" fill="#f5f5f7"/><rect x="12" y="64" width="24" height="24" fill="#f5f5f7"/><rect x="44" y="44" width="12" height="12" fill="#0047ff"/></svg>`,
       };
     }
     return invoke<PairingInfo>("get_pairing_info");
@@ -150,9 +150,11 @@ export const bridgeApi = {
     return invoke<PairingInfo>("regenerate_pin");
   },
 
-  async getLatestFrame(): Promise<PreviewFrameResponse | null> {
+  async getLatestFrame(sinceMs?: number | null): Promise<PreviewFrameResponse | null> {
     if (!isTauriRuntime()) return null;
-    return invoke<PreviewFrameResponse | null>("get_latest_frame");
+    return invoke<PreviewFrameResponse | null>("get_latest_frame", {
+      sinceMs: sinceMs ?? null,
+    });
   },
 
   async getMonitors(): Promise<MonitorInfo[]> {

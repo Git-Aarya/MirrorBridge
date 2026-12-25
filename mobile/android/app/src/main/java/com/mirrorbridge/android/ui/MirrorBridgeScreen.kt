@@ -317,9 +317,9 @@ private fun StudioTopHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(StudioColors.SurfaceCard)
-            .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(14.dp))
+            .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(18.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -349,7 +349,7 @@ private fun StudioTopHeader(
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = FontFamily.Monospace,
                                 letterSpacing = 1.2.sp,
-                                color = StudioColors.CyanBright
+                                color = StudioColors.AccentText
                             )
                         )
                         StatusPill(
@@ -403,8 +403,8 @@ private fun StudioTopHeader(
                 "NO VIDEO"
             }
 
-            MetricChip("RTT", rttText, if ((stats.rttMs ?: 999L) <= 25L) StudioColors.EmeraldLive else StudioColors.CyanPrimary)
-            MetricChip("RATE", fpsText, StudioColors.CyanPrimary)
+            MetricChip("RTT", rttText, if ((stats.rttMs ?: 999L) <= 25L) StudioColors.EmeraldLive else StudioColors.AccentText)
+            MetricChip("RATE", fpsText, StudioColors.AccentText)
             MetricChip("BW", kbpsText, StudioColors.TextPrimary)
             MetricChip("RES", resText, StudioColors.TextSecondary)
         }
@@ -425,12 +425,12 @@ private fun ScreenViewerCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(StudioColors.SurfaceCard)
             .border(
                 1.dp,
                 if (shutterActive) StudioColors.CrimsonAlert else StudioColors.BorderHairline,
-                RoundedCornerShape(14.dp)
+                RoundedCornerShape(18.dp)
             )
     ) {
         Box(
@@ -465,7 +465,7 @@ private fun ScreenViewerCard(
                 Icon(
                     imageVector = Icons.Rounded.Cast,
                     contentDescription = null,
-                    tint = if (videoFrame != null && !shutterActive) StudioColors.CyanPrimary else StudioColors.TextMuted,
+                    tint = if (videoFrame != null && !shutterActive) StudioColors.AccentText else StudioColors.TextMuted,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
@@ -622,7 +622,7 @@ private fun PcVideoSurface(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CircularProgressIndicator(
-                        color = StudioColors.CyanPrimary,
+                        color = StudioColors.AccentText,
                         strokeWidth = 2.5.dp,
                         modifier = Modifier.size(28.dp)
                     )
@@ -716,7 +716,7 @@ private fun FullscreenViewerOverlay(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xCC080B10))
+                    .background(Color(0xCC000000))
                     .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(24.dp))
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -725,7 +725,7 @@ private fun FullscreenViewerOverlay(
                 val hostLabel = (connectionState as? ConnectionState.Connected)?.hostName ?: "MirrorBridge"
                 Text(
                     text = hostLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(color = StudioColors.CyanBright)
+                    style = MaterialTheme.typography.labelMedium.copy(color = StudioColors.AccentText)
                 )
                 Text(
                     text = "${stats.rttMs ?: "--"}ms • ${String.format(Locale.US, "%.1f", stats.fps)}fps • ${stats.kbps}kbps",
@@ -746,7 +746,7 @@ private fun FullscreenViewerOverlay(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xD9080B10))
+                    .background(Color(0xD9000000))
                     .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(24.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -805,13 +805,13 @@ private fun ConnectionConsoleCard(
                 Icon(
                     imageVector = Icons.Rounded.QrCode2,
                     contentDescription = "Paste QR URI",
-                    tint = StudioColors.CyanPrimary,
+                    tint = StudioColors.AccentText,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "QR URI",
-                    style = MaterialTheme.typography.labelMedium.copy(color = StudioColors.CyanPrimary)
+                    style = MaterialTheme.typography.labelMedium.copy(color = StudioColors.AccentText)
                 )
             }
         }
@@ -843,10 +843,10 @@ private fun ConnectionConsoleCard(
             Button(
                 onClick = onConnectUsb,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = StudioColors.CyanPrimary,
-                    contentColor = Color(0xFF041318)
+                    containerColor = StudioColors.Cobalt,
+                    contentColor = Color.White
                 ),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 modifier = Modifier.weight(1.25f)
             ) {
@@ -889,7 +889,7 @@ private fun ConnectionConsoleCard(
                 Icon(
                     imageVector = Icons.Rounded.Wifi,
                     contentDescription = null,
-                    tint = StudioColors.CyanPrimary,
+                    tint = StudioColors.AccentText,
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
@@ -898,7 +898,7 @@ private fun ConnectionConsoleCard(
                 )
                 if (isDiscovering) {
                     CircularProgressIndicator(
-                        color = StudioColors.CyanPrimary,
+                        color = StudioColors.AccentText,
                         strokeWidth = 1.5.dp,
                         modifier = Modifier.size(11.dp)
                     )
@@ -930,7 +930,7 @@ private fun ConnectionConsoleCard(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(StudioColors.SurfaceElevated)
-                            .border(1.dp, StudioColors.BorderCyan, RoundedCornerShape(10.dp))
+                            .border(1.dp, StudioColors.BorderCobalt, RoundedCornerShape(10.dp))
                             .clickable { onSelectDiscovered(desktop) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -950,8 +950,8 @@ private fun ConnectionConsoleCard(
                         }
                         StatusPill(
                             text = "CONNECT",
-                            fg = StudioColors.CyanBright,
-                            bg = StudioColors.CyanContainer
+                            fg = StudioColors.AccentText,
+                            bg = StudioColors.AccentContainer
                         )
                     }
                 }
@@ -991,8 +991,8 @@ private fun ConnectionConsoleCard(
 
         OutlinedButton(
             onClick = onConnectLan,
-            border = BorderStroke(1.dp, StudioColors.CyanPrimary.copy(alpha = 0.7f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = StudioColors.CyanBright),
+            border = BorderStroke(1.dp, StudioColors.AccentText.copy(alpha = 0.7f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = StudioColors.AccentText),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1117,10 +1117,10 @@ private fun AudioIsolationCard(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) StudioColors.CyanContainer else StudioColors.SurfaceElevated)
+                        .background(if (selected) StudioColors.AccentContainer else StudioColors.SurfaceElevated)
                         .border(
                             1.dp,
-                            if (selected) StudioColors.CyanPrimary else StudioColors.BorderHairline,
+                            if (selected) StudioColors.AccentText else StudioColors.BorderHairline,
                             RoundedCornerShape(10.dp)
                         )
                         .clickable { onSelectIsolationMode(mode) }
@@ -1130,7 +1130,7 @@ private fun AudioIsolationCard(
                     Text(
                         text = mode.shortLabel,
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (selected) StudioColors.CyanBright else StudioColors.TextSecondary,
+                            color = if (selected) StudioColors.AccentText else StudioColors.TextSecondary,
                             fontWeight = FontWeight.SemiBold
                         ),
                         textAlign = TextAlign.Center
@@ -1166,7 +1166,7 @@ private fun AudioIsolationCard(
             AudioMeterBar(
                 label = "AI -> PC (0x03)",
                 level = audioState.captureLevel,
-                accent = StudioColors.CyanPrimary,
+                accent = StudioColors.AccentText,
                 modifier = Modifier.weight(1f)
             )
             AudioMeterBar(
@@ -1214,7 +1214,7 @@ private fun AudioIsolationCard(
                 ) {
                     Text(
                         text = if (audioState.pcMicRouting == PcMicAudioRouting.VOICE_COMMUNICATION) "COMM" else "MEDIA",
-                        style = MaterialTheme.typography.labelMedium.copy(color = StudioColors.CyanPrimary)
+                        style = MaterialTheme.typography.labelMedium.copy(color = StudioColors.AccentText)
                     )
                 }
                 Switch(
@@ -1224,7 +1224,7 @@ private fun AudioIsolationCard(
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = StudioColors.ObsidianBg,
-                        checkedTrackColor = StudioColors.CyanPrimary
+                        checkedTrackColor = StudioColors.AccentText
                     )
                 )
             }
@@ -1246,10 +1246,10 @@ private fun AudioIsolationCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) StudioColors.CyanContainer else StudioColors.SurfaceElevated)
+                            .background(if (selected) StudioColors.AccentContainer else StudioColors.SurfaceElevated)
                             .border(
                                 1.dp,
-                                if (selected) StudioColors.CyanPrimary else StudioColors.BorderHairline,
+                                if (selected) StudioColors.AccentText else StudioColors.BorderHairline,
                                 RoundedCornerShape(8.dp)
                             )
                             .clickable { onSelectTargetApp(id) }
@@ -1258,7 +1258,7 @@ private fun AudioIsolationCard(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                color = if (selected) StudioColors.CyanBright else StudioColors.TextSecondary
+                                color = if (selected) StudioColors.AccentText else StudioColors.TextSecondary
                             )
                         )
                     }
@@ -1284,7 +1284,7 @@ private fun AudioIsolationCard(
             )
             StatusPill(
                 text = if (ipcState.isRunning) "IPC :${ipcState.port}" else "IPC OFF",
-                fg = if (ipcState.isRunning) StudioColors.CyanPrimary else StudioColors.TextMuted,
+                fg = if (ipcState.isRunning) StudioColors.AccentText else StudioColors.TextMuted,
                 bg = StudioColors.SurfaceElevated
             )
             StatusPill(
@@ -1322,9 +1322,9 @@ private fun PairingGuideCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(StudioColors.SurfaceCard)
-            .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(14.dp))
+            .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(18.dp))
     ) {
         Row(
             modifier = Modifier
@@ -1341,7 +1341,7 @@ private fun PairingGuideCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                     contentDescription = null,
-                    tint = StudioColors.CyanPrimary,
+                    tint = StudioColors.AccentText,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -1395,7 +1395,7 @@ private fun PairingGuideCard(
                 ) {
                     Text(
                         text = adbCmd,
-                        style = MaterialTheme.typography.labelMedium.copy(color = StudioColors.CyanBright),
+                        style = MaterialTheme.typography.labelMedium.copy(color = StudioColors.AccentText),
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
@@ -1425,13 +1425,13 @@ private fun GuideStep(number: String, title: String, body: String) {
             modifier = Modifier
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(StudioColors.CyanContainer)
-                .border(1.dp, StudioColors.CyanPrimary.copy(alpha = 0.6f), CircleShape),
+                .background(StudioColors.AccentContainer)
+                .border(1.dp, StudioColors.AccentText.copy(alpha = 0.6f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = number,
-                style = MaterialTheme.typography.labelSmall.copy(color = StudioColors.CyanBright)
+                style = MaterialTheme.typography.labelSmall.copy(color = StudioColors.AccentText)
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1509,8 +1509,8 @@ private fun QrUriImportDialog(
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = StudioColors.CyanPrimary,
-                    contentColor = Color(0xFF041318)
+                    containerColor = StudioColors.Cobalt,
+                    contentColor = Color.White
                 )
             ) {
                 Text("Parse & Connect", fontWeight = FontWeight.Bold)
@@ -1533,9 +1533,9 @@ private fun StudioCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(StudioColors.SurfaceCard)
-            .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(14.dp))
+            .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(18.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1604,10 +1604,10 @@ private fun CompactActionButton(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (accent) StudioColors.CyanContainer else StudioColors.SurfaceCard)
+            .background(if (accent) StudioColors.AccentContainer else StudioColors.SurfaceCard)
             .border(
                 1.dp,
-                if (accent) StudioColors.CyanPrimary.copy(alpha = 0.7f) else StudioColors.BorderHairline,
+                if (accent) StudioColors.AccentText.copy(alpha = 0.7f) else StudioColors.BorderHairline,
                 RoundedCornerShape(8.dp)
             )
             .clickable(onClick = onClick)
@@ -1618,13 +1618,13 @@ private fun CompactActionButton(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (accent) StudioColors.CyanBright else StudioColors.TextPrimary,
+            tint = if (accent) StudioColors.AccentText else StudioColors.TextPrimary,
             modifier = Modifier.size(15.dp)
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                color = if (accent) StudioColors.CyanBright else StudioColors.TextPrimary
+                color = if (accent) StudioColors.AccentText else StudioColors.TextPrimary
             )
         )
     }
@@ -1678,11 +1678,11 @@ private fun LiveCaptionRelayCard(
 ) {
     val active = relayState.serviceConnected || enabledInSettings
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         color = StudioColors.SurfaceCard,
         border = BorderStroke(
             1.dp,
-            if (active) StudioColors.CyanPrimary.copy(alpha = 0.45f) else StudioColors.BorderHairline
+            if (active) StudioColors.AccentText.copy(alpha = 0.45f) else StudioColors.BorderHairline
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1698,7 +1698,7 @@ private fun LiveCaptionRelayCard(
                 Text(
                     text = "LIVE AI TEXT → PC OVERLAY",
                     style = MaterialTheme.typography.labelMedium.copy(
-                        color = StudioColors.CyanBright,
+                        color = StudioColors.AccentText,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp
                     )
@@ -1742,7 +1742,7 @@ private fun LiveCaptionRelayCard(
                 onClick = onOpenAccessibilitySettings,
                 border = BorderStroke(
                     1.dp,
-                    if (active) StudioColors.EmeraldLive.copy(alpha = 0.5f) else StudioColors.CyanPrimary
+                    if (active) StudioColors.EmeraldLive.copy(alpha = 0.5f) else StudioColors.AccentText
                 ),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1754,7 +1754,7 @@ private fun LiveCaptionRelayCard(
                         "Enable Live AI Text Sync (Accessibility)"
                     },
                     style = MaterialTheme.typography.labelMedium.copy(
-                        color = if (active) StudioColors.EmeraldLive else StudioColors.CyanBright,
+                        color = if (active) StudioColors.EmeraldLive else StudioColors.AccentText,
                         fontWeight = FontWeight.SemiBold
                     )
                 )
@@ -1765,13 +1765,13 @@ private fun LiveCaptionRelayCard(
 
 @Composable
 private fun studioTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = StudioColors.CyanPrimary,
+    focusedBorderColor = StudioColors.AccentText,
     unfocusedBorderColor = StudioColors.BorderHairline,
     focusedContainerColor = StudioColors.SurfaceInput,
     unfocusedContainerColor = StudioColors.SurfaceInput,
-    focusedLabelColor = StudioColors.CyanPrimary,
+    focusedLabelColor = StudioColors.AccentText,
     unfocusedLabelColor = StudioColors.TextSecondary,
     focusedTextColor = StudioColors.TextPrimary,
     unfocusedTextColor = StudioColors.TextPrimary,
-    cursorColor = StudioColors.CyanBright
+    cursorColor = StudioColors.AccentText
 )

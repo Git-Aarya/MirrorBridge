@@ -46,7 +46,7 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "display.2")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(StudioTheme.cyan)
+                            .foregroundColor(StudioTheme.accentText)
                         Text("MirrorBridge")
                             .font(.headline.weight(.bold))
                             .foregroundColor(StudioTheme.textPrimary)
@@ -61,10 +61,10 @@ struct ContentView: View {
                             Text("iOS Setup")
                         }
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(StudioTheme.cyan)
+                        .foregroundColor(StudioTheme.accentText)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(StudioTheme.cyan.opacity(0.14), in: Capsule())
+                        .background(StudioTheme.accentText.opacity(0.14), in: Capsule())
                     }
                 }
             }
@@ -97,7 +97,7 @@ struct ContentView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [StudioTheme.cyan.opacity(0.28), StudioTheme.cyanDeep.opacity(0.14)],
+                            colors: [StudioTheme.accentText.opacity(0.28), StudioTheme.cobalt.opacity(0.14)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -105,11 +105,11 @@ struct ContentView: View {
                     .frame(width: 44, height: 44)
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(StudioTheme.cyan.opacity(0.4), lineWidth: 1)
+                            .stroke(StudioTheme.accentText.opacity(0.4), lineWidth: 1)
                     )
                 Image(systemName: "rectangle.connected.to.line.below")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(StudioTheme.cyan)
+                    .foregroundColor(StudioTheme.accentText)
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -153,7 +153,7 @@ struct ContentView: View {
         let (label, color): (String, Color) = {
             switch client.state {
             case .connected: return ("LIVE", StudioTheme.emerald)
-            case .connecting, .authenticating: return ("PAIRING", StudioTheme.cyan)
+            case .connecting, .authenticating: return ("PAIRING", StudioTheme.accentText)
             case .error: return ("RETRY", StudioTheme.amber)
             case .disconnected: return ("IDLE", StudioTheme.textSecondary)
             }
@@ -192,7 +192,7 @@ struct ContentView: View {
                         }
                     }
                     .font(.caption.monospacedDigit())
-                    .foregroundColor(StudioTheme.cyan)
+                    .foregroundColor(StudioTheme.accentText)
                 }
                 Spacer()
             }
@@ -203,10 +203,10 @@ struct ContentView: View {
                 } label: {
                     Label("Open Fullscreen Viewer", systemImage: "viewfinder")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.black)
+                        .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(StudioTheme.cyan, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(StudioTheme.cobalt, in: Capsule())
                 }
 
                 Button {
@@ -247,7 +247,7 @@ struct ContentView: View {
                 if discovery.isScanning {
                     ProgressView()
                         .scaleEffect(0.75)
-                        .tint(StudioTheme.cyan)
+                        .tint(StudioTheme.accentText)
                 }
 
                 Button {
@@ -255,9 +255,9 @@ struct ContentView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.caption.weight(.bold))
-                        .foregroundColor(StudioTheme.cyan)
+                        .foregroundColor(StudioTheme.accentText)
                         .padding(6)
-                        .background(StudioTheme.cyan.opacity(0.12), in: Circle())
+                        .background(StudioTheme.accentText.opacity(0.12), in: Circle())
                 }
             }
 
@@ -285,9 +285,9 @@ struct ContentView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: item.hostOS.lowercased() == "macos" ? "laptopcomputer" : "desktopcomputer")
                                     .font(.system(size: 18, weight: .semibold))
-                                    .foregroundColor(StudioTheme.cyan)
+                                    .foregroundColor(StudioTheme.accentText)
                                     .frame(width: 34, height: 34)
-                                    .background(StudioTheme.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    .background(StudioTheme.accentText.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.displayName)
@@ -302,7 +302,7 @@ struct ContentView: View {
 
                                 if resolvingHostID == item.id {
                                     ProgressView()
-                                        .tint(StudioTheme.cyan)
+                                        .tint(StudioTheme.accentText)
                                 } else {
                                     Image(systemName: "chevron.right")
                                         .font(.caption.weight(.bold))
@@ -360,10 +360,10 @@ struct ContentView: View {
                 } label: {
                     Label("Scan QR", systemImage: "camera.viewfinder")
                         .font(.caption.weight(.bold))
-                        .foregroundColor(.black)
+                        .foregroundColor(.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(StudioTheme.cyan, in: Capsule())
+                        .background(StudioTheme.cobalt, in: Capsule())
                 }
             }
 
@@ -382,7 +382,7 @@ struct ContentView: View {
                         .background(StudioTheme.obsidian, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(focusedField == .host ? StudioTheme.cyan : StudioTheme.stroke, lineWidth: 1)
+                                .stroke(focusedField == .host ? StudioTheme.accentText : StudioTheme.stroke, lineWidth: 1)
                         )
                 }
 
@@ -399,7 +399,7 @@ struct ContentView: View {
                         .background(StudioTheme.obsidian, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(focusedField == .port ? StudioTheme.cyan : StudioTheme.stroke, lineWidth: 1)
+                                .stroke(focusedField == .port ? StudioTheme.accentText : StudioTheme.stroke, lineWidth: 1)
                         )
                 }
             }
@@ -416,7 +416,7 @@ struct ContentView: View {
                     .background(StudioTheme.obsidian, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(focusedField == .pin ? StudioTheme.cyan : StudioTheme.stroke, lineWidth: 1)
+                            .stroke(focusedField == .pin ? StudioTheme.accentText : StudioTheme.stroke, lineWidth: 1)
                     )
             }
 
@@ -444,7 +444,7 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     if client.state.isBusy {
                         ProgressView()
-                            .tint(.black)
+                            .tint(.white)
                     } else {
                         Image(systemName: client.state.isConnected ? "viewfinder" : "bolt.fill")
                     }
@@ -453,17 +453,10 @@ struct ContentView: View {
                         : (client.state.isBusy ? "Connecting..." : "Connect to Desktop"))
                         .font(.subheadline.weight(.bold))
                 }
-                .foregroundColor(.black)
+                .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(
-                    LinearGradient(
-                        colors: [StudioTheme.cyan, StudioTheme.cyanDeep],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
+                .background(StudioTheme.cobalt, in: Capsule())
             }
             .disabled(client.state.isBusy)
         }
@@ -526,7 +519,7 @@ struct ContentView: View {
                         .foregroundColor(StudioTheme.textSecondary)
                 }
             }
-            .tint(StudioTheme.cyan)
+            .tint(StudioTheme.accentText)
 
             // Optional iPhone Mic -> PC Fallback Toggle
             Toggle(isOn: $audioEngine.isMicCaptureEnabled) {
@@ -539,7 +532,7 @@ struct ContentView: View {
                         .foregroundColor(StudioTheme.textSecondary)
                 }
             }
-            .tint(StudioTheme.cyan)
+            .tint(StudioTheme.accentText)
 
             Divider()
                 .background(StudioTheme.stroke)
@@ -571,11 +564,11 @@ struct ContentView: View {
 
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(client.isReplayKitActive ? StudioTheme.crimson.opacity(0.2) : StudioTheme.cyan.opacity(0.16))
+                        .fill(client.isReplayKitActive ? StudioTheme.crimson.opacity(0.2) : StudioTheme.accentText.opacity(0.16))
                         .frame(width: 48, height: 48)
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(client.isReplayKitActive ? StudioTheme.crimson : StudioTheme.cyan, lineWidth: 1.2)
+                                .stroke(client.isReplayKitActive ? StudioTheme.crimson : StudioTheme.accentText, lineWidth: 1.2)
                         )
                     SystemBroadcastPickerRepresentable(
                         preferredExtension: MirrorBridgeAppGroup.broadcastExtensionBundleID,
@@ -610,7 +603,7 @@ struct ContentView: View {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption2)
                     }
-                    .foregroundColor(StudioTheme.cyan)
+                    .foregroundColor(StudioTheme.accentText)
                 }
             }
 
@@ -661,14 +654,14 @@ struct QRScannerSheet: View {
                 )
                 .ignoresSafeArea()
 
-                // Cyan Studio Viewfinder Reticle
+                // Viewfinder reticle
                 VStack(spacing: 24) {
                     Spacer()
 
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(StudioTheme.cyan, lineWidth: 2.5)
+                        .stroke(StudioTheme.accentText, lineWidth: 2.5)
                         .frame(width: 240, height: 240)
-                        .shadow(color: StudioTheme.cyan.opacity(0.6), radius: 12)
+                        .shadow(color: StudioTheme.accentText.opacity(0.6), radius: 12)
 
                     Text(scanErrorMessage ?? "Point camera at the QR code on MirrorBridge Desktop")
                         .font(.subheadline.weight(.medium))
@@ -687,14 +680,14 @@ struct QRScannerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Cancel") { dismiss() }
-                        .foregroundColor(StudioTheme.cyan)
+                        .foregroundColor(StudioTheme.accentText)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         torchEnabled.toggle()
                     } label: {
                         Image(systemName: torchEnabled ? "flashlight.on.fill" : "flashlight.off.fill")
-                            .foregroundColor(torchEnabled ? StudioTheme.amber : StudioTheme.cyan)
+                            .foregroundColor(torchEnabled ? StudioTheme.amber : StudioTheme.accentText)
                     }
                 }
             }
@@ -902,7 +895,7 @@ struct IOSSetupGuideSheet: View {
                         guideSection(
                             title: "1. Gemini Live & ChatGPT Screen Share Flow",
                             icon: "sparkles.tv",
-                            accent: StudioTheme.cyan
+                            accent: StudioTheme.accentText
                         ) {
                             stepRow(number: "1", text: "Start MirrorBridge Desktop on Windows or macOS on the same Wi-Fi network.")
                             stepRow(number: "2", text: "Pair this iPhone/iPad via Bonjour or Scan QR. The fullscreen PC Screen Viewer opens with auto-lock disabled.")
@@ -917,7 +910,7 @@ struct IOSSetupGuideSheet: View {
                         ) {
                             Text("Current iOS Audio Route: \(audioEngine.currentOutputRouteName)")
                                 .font(.caption.weight(.semibold))
-                                .foregroundColor(audioEngine.isBluetoothRouteActive ? StudioTheme.emerald : StudioTheme.cyan)
+                                .foregroundColor(audioEngine.isBluetoothRouteActive ? StudioTheme.emerald : StudioTheme.accentText)
 
                             Text("For the lowest latency and cleanest two-way audio with Gemini Live / ChatGPT Voice on iOS:")
                                 .font(.caption)
@@ -952,7 +945,7 @@ struct IOSSetupGuideSheet: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") { dismiss() }
                         .font(.subheadline.weight(.semibold))
-                        .foregroundColor(StudioTheme.cyan)
+                        .foregroundColor(StudioTheme.accentText)
                 }
             }
         }
@@ -987,9 +980,9 @@ struct IOSSetupGuideSheet: View {
         HStack(alignment: .top, spacing: 10) {
             Text(number)
                 .font(.caption2.weight(.bold))
-                .foregroundColor(.black)
+                .foregroundColor(.white)
                 .frame(width: 20, height: 20)
-                .background(StudioTheme.cyan, in: Circle())
+                .background(StudioTheme.cobalt, in: Circle())
             Text(text)
                 .font(.caption)
                 .foregroundColor(StudioTheme.textPrimary.opacity(0.92))

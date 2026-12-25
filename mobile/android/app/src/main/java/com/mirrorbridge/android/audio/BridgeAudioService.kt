@@ -24,6 +24,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.PowerManager
+import android.net.wifi.WifiManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -102,6 +105,8 @@ class BridgeAudioService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val captureRunning = AtomicBoolean(false)
 
     private var mediaProjection: MediaProjection? = null
@@ -300,14 +305,39 @@ class BridgeAudioService : Service() {
             return
         }
 
+        acquireCaptureLocks()
         syncClientStatus()
         updateNotification()
+    }
+
+    @SuppressLint("WakelockTimeout")
+    @Suppress("DEPRECATION")
+    private fun acquireCaptureLocks() {
+        val tag = "MirrorBridge:AudioBridge"
+        runCatching {
+            if (wakeLock == null) {
+                wakeLock = getSystemService(PowerManager::class.java)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag)?.apply { acquire() }
+            }
+        }.onFailure { Log.w(tag, "CPU wake lock unavailable", it) }
+        val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
+        fun acquire(mode: Int) = wifi.createWifiLock(mode, tag).apply { acquire() }
+        if (wifiLock == null) {
+            wifiLock = runCatching {
+                acquire(WifiManager.WIFI_MODE_FULL_LOW_LATENCY)
+            }.recoverCatching {
+                acquire(WifiManager.WIFI_MODE_FULL_HIGH_PERF)
+            }.onFailure { Log.w(tag, "Wi-Fi lock unavailable", it) }.getOrNull()
+        }
     }
 
     private fun restartAudioRecordWithCurrentProjection() {
         val projection = mediaProjection ?: return
         stopAudioRecordOnly()
-        startAudioRecord(projection, _state.value.isolationMode)
+        if (!startAudioRecord(projection, _state.value.isolationMode)) {
+            stopCapturePipeline(false)
+            stopSelf()
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -404,6 +434,7 @@ class BridgeAudioService : Service() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val chunk = ByteArray(MirrorProtocol.AUDIO_20MS_PCM_BYTES)
             var lastMeterUpdate = 0L
+            var errors = 0
 
             while (captureRunning.get()) {
                 var filled = 0
@@ -416,7 +447,23 @@ class BridgeAudioService : Service() {
                     )
                     if (read > 0) {
                         filled += read
-                    } else if (read < 0) {
+                        errors = 0
+                    } else {
+                        if (!captureRunning.get()) return@Thread
+                        try {
+                            Thread.sleep(50)
+                        } catch (_: InterruptedException) {
+                            return@Thread
+                        }
+                        if (++errors >= 10) {
+                            mainHandler.post {
+                                if (audioRecord === record && captureRunning.get() && mediaProjection != null) {
+                                    Log.w("MirrorBridge", "Restarting stalled playback capture ($read)")
+                                    restartAudioRecordWithCurrentProjection()
+                                }
+                            }
+                            return@Thread
+                        }
                         break
                     }
                 }
@@ -473,9 +520,17 @@ class BridgeAudioService : Service() {
                 if (!isActive) break
                 val current = _state.value
                 if (!current.pcMicPlaybackEnabled) continue
-                val track = ensureAudioTrack(current.pcMicRouting) ?: continue
-                runCatching {
-                    track.write(pcm, 0, pcm.size, AudioTrack.WRITE_NON_BLOCKING)
+                synchronized(trackLock) {
+                    if (!isActive) return@synchronized
+                    val track = ensureAudioTrack(current.pcMicRouting) ?: return@synchronized
+                    val written = runCatching {
+                        track.write(pcm, 0, pcm.size, AudioTrack.WRITE_NON_BLOCKING)
+                    }.getOrDefault(AudioTrack.ERROR)
+                    if (written < 0) {
+                        Log.w("MirrorBridge", "Rebuilding failed PC mic track ($written)")
+                        releaseAudioTrack()
+                        ensureAudioTrack(current.pcMicRouting)
+                    }
                 }
             }
         }
@@ -483,8 +538,12 @@ class BridgeAudioService : Service() {
 
     private fun ensureAudioTrack(routing: PcMicAudioRouting): AudioTrack? = synchronized(trackLock) {
         val existing = audioTrack
-        if (existing != null && existing.state == AudioTrack.STATE_INITIALIZED) {
-            return existing
+        if (existing != null) {
+            if (existing.state == AudioTrack.STATE_INITIALIZED) {
+                if (existing.playState == AudioTrack.PLAYSTATE_PLAYING) return existing
+                if (runCatching { existing.play() }.isSuccess) return existing
+            }
+            releaseAudioTrack()
         }
 
         val minBuf = AudioTrack.getMinBufferSize(
@@ -521,7 +580,10 @@ class BridgeAudioService : Service() {
             return null
         }
 
-        runCatching { created.play() }
+        if (runCatching { created.play() }.isFailure) {
+            created.release()
+            return null
+        }
         audioTrack = created
         return created
     }
@@ -569,6 +631,10 @@ class BridgeAudioService : Service() {
 
     private fun stopCapturePipeline(disconnectBridge: Boolean) {
         stopAudioRecordOnly()
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wifiLock = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
         releaseProjection()
         app.bridgeClient.onPcMicAudio = null
         playbackJob?.cancel()

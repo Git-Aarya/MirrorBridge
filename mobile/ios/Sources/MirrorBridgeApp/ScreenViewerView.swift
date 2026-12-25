@@ -3,20 +3,20 @@ import UIKit
 import ReplayKit
 import MirrorBridgeCore
 
-// MARK: - Studio Obsidian / Cyan Design Tokens
+// MARK: - Archytas Design Tokens
 
 enum StudioTheme {
-    static let obsidian = Color(red: 0.03, green: 0.04, blue: 0.07)
-    static let surface = Color(red: 0.07, green: 0.09, blue: 0.14)
-    static let surfaceElevated = Color(red: 0.10, green: 0.13, blue: 0.20)
-    static let stroke = Color.white.opacity(0.09)
-    static let cyan = Color(red: 0.13, green: 0.83, blue: 0.93)
-    static let cyanDeep = Color(red: 0.02, green: 0.56, blue: 0.72)
-    static let emerald = Color(red: 0.16, green: 0.86, blue: 0.56)
-    static let amber = Color(red: 0.98, green: 0.72, blue: 0.18)
-    static let crimson = Color(red: 0.96, green: 0.30, blue: 0.38)
-    static let textPrimary = Color.white
-    static let textSecondary = Color(red: 0.60, green: 0.67, blue: 0.78)
+    static let obsidian = Color(red: 0/255.0, green: 0/255.0, blue: 0/255.0)
+    static let surface = Color(red: 15/255.0, green: 16/255.0, blue: 19/255.0)
+    static let surfaceElevated = Color(red: 23/255.0, green: 25/255.0, blue: 29/255.0)
+    static let stroke = Color(red: 35/255.0, green: 37/255.0, blue: 43/255.0)
+    static let cobalt = Color(red: 0/255.0, green: 71/255.0, blue: 255/255.0)
+    static let accentText = Color(red: 91/255.0, green: 140/255.0, blue: 255/255.0)
+    static let emerald = Color(red: 52/255.0, green: 199/255.0, blue: 89/255.0)
+    static let amber = Color(red: 245/255.0, green: 158/255.0, blue: 11/255.0)
+    static let crimson = Color(red: 255/255.0, green: 107/255.0, blue: 107/255.0)
+    static let textPrimary = Color(red: 245/255.0, green: 245/255.0, blue: 247/255.0)
+    static let textSecondary = Color(red: 161/255.0, green: 161/255.0, blue: 166/255.0)
 }
 
 // MARK: - ReplayKit System Broadcast Picker Wrapper
@@ -26,7 +26,7 @@ enum StudioTheme {
 struct SystemBroadcastPickerRepresentable: UIViewRepresentable {
     let preferredExtension: String
     var showsMicrophoneButton: Bool = true
-    var tintColor: UIColor = UIColor(red: 0.13, green: 0.83, blue: 0.93, alpha: 1.0)
+    var tintColor: UIColor = UIColor(StudioTheme.accentText)
 
     func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
         let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
@@ -172,7 +172,7 @@ struct ScreenViewerView: View {
 
                 Text(String(format: "%.1f FPS", client.currentFPS))
                     .font(.caption2.monospacedDigit().weight(.medium))
-                    .foregroundColor(StudioTheme.cyan)
+                    .foregroundColor(StudioTheme.accentText)
 
                 if let rtt = client.latencyMs {
                     Text("\(rtt) ms")
@@ -238,7 +238,7 @@ struct ScreenViewerView: View {
                     Text(audioEngine.isPlaybackMuted ? "Muted" : "PC Mic")
                         .font(.caption2.weight(.medium))
                 }
-                .foregroundColor(audioEngine.isPlaybackMuted ? StudioTheme.amber : StudioTheme.cyan)
+                .foregroundColor(audioEngine.isPlaybackMuted ? StudioTheme.amber : StudioTheme.accentText)
                 .frame(width: 56, height: 48)
             }
 
@@ -246,11 +246,11 @@ struct ScreenViewerView: View {
             VStack(spacing: 2) {
                 ZStack {
                     Circle()
-                        .fill(client.isReplayKitActive ? StudioTheme.crimson.opacity(0.22) : StudioTheme.cyan.opacity(0.16))
+                        .fill(client.isReplayKitActive ? StudioTheme.crimson.opacity(0.22) : StudioTheme.accentText.opacity(0.16))
                         .frame(width: 34, height: 34)
                         .overlay(
                             Circle()
-                                .stroke(client.isReplayKitActive ? StudioTheme.crimson : StudioTheme.cyan, lineWidth: 1.2)
+                                .stroke(client.isReplayKitActive ? StudioTheme.crimson : StudioTheme.accentText, lineWidth: 1.2)
                         )
                     SystemBroadcastPickerRepresentable(
                         preferredExtension: MirrorBridgeAppGroup.broadcastExtensionBundleID,
@@ -306,7 +306,7 @@ struct ScreenViewerView: View {
     private var statusDotColor: Color {
         if client.isShutterActive { return StudioTheme.amber }
         if client.state.isConnected { return StudioTheme.emerald }
-        if client.state.isBusy { return StudioTheme.cyan }
+        if client.state.isBusy { return StudioTheme.accentText }
         return StudioTheme.crimson
     }
 }
@@ -352,7 +352,7 @@ private struct WaitingForFrameView: View {
     var body: some View {
         VStack(spacing: 16) {
             ProgressView()
-                .tint(StudioTheme.cyan)
+                .tint(StudioTheme.accentText)
                 .scaleEffect(1.2)
 
             switch state {

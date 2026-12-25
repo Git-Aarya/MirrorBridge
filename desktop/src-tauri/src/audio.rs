@@ -529,14 +529,19 @@ fn process_mic_f32(
         let rms = compute_rms(&chunk);
         state.set_mic_rms(rms);
 
-        let cfg = state.config.read().clone();
+        let (threshold, auto_gate, mic_enabled, mic_gain) = {
+            let cfg = state.config.read();
+            let allowed = cfg.mic_to_phone_enabled && !cfg.mic_muted
+                && (!cfg.ptt_mode || cfg.ptt_pressed);
+            (cfg.mic_noise_gate, cfg.auto_noise_gate, allowed, cfg.mic_gain)
+        };
         let bt_guard = state.bt_echo_guard_active.load(Ordering::Relaxed);
         let cal_now = state.calibration_until_ms.load(Ordering::Relaxed) > now_ms();
 
         let (env_gain, is_open, effective_gate, calibrated_opt) = gate.step(
             rms,
-            cfg.mic_noise_gate,
-            cfg.auto_noise_gate,
+            threshold,
+            auto_gate,
             bt_guard,
             cal_now,
         );
@@ -558,17 +563,14 @@ fn process_mic_f32(
             );
         }
 
-        let ptt_allows = !cfg.ptt_mode || cfg.ptt_pressed;
         let active = state.streaming_active.load(Ordering::Relaxed)
-            && cfg.mic_to_phone_enabled
-            && !cfg.mic_muted
+            && mic_enabled
             && !state.mic_injecting.load(Ordering::Relaxed)
-            && ptt_allows
             && !cal_now
             && is_open;
 
         if active {
-            let (pcm_bytes, pcm_i16) = f32_to_pcm16_le(&chunk, cfg.mic_gain * env_gain);
+            let (pcm_bytes, pcm_i16) = f32_to_pcm16_le(&chunk, mic_gain * env_gain);
             let ts = now_ms();
             let frame = Arc::new(encode_binary_frame(MSG_AUDIO_PC_MIC, ts, &pcm_bytes));
             let _ = state.pc_mic_tx.send(frame);
@@ -649,8 +651,10 @@ fn fill_output_f32(
 ) {
     let frames = out.len() / channels.max(1);
     let step = TARGET_AUDIO_SAMPLE_RATE as f64 / dst_rate.max(1) as f64;
-    let gain = state.config.read().output_gain;
-    let enabled = state.config.read().phone_to_pc_enabled;
+    let (gain, enabled) = {
+        let cfg = state.config.read();
+        (cfg.output_gain, cfg.phone_to_pc_enabled)
+    };
 
     let mut ring = state.phone_audio_ring.lock();
     if !*primed {

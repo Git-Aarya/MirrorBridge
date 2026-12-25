@@ -11,36 +11,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object StudioColors {
-    val ObsidianBg = Color(0xFF080B10)
-    val SurfaceCard = Color(0xFF101620)
-    val SurfaceElevated = Color(0xFF161F2D)
-    val SurfaceInput = Color(0xFF0C121B)
-    val BorderHairline = Color(0xFF233044)
-    val BorderCyan = Color(0xFF164E63)
+    val ObsidianBg = Color(0xFF000000)
+    val SurfaceCard = Color(0xFF0F1013)
+    val SurfaceElevated = Color(0xFF17191D)
+    val SurfaceInput = Color(0xFF08090C)
+    val BorderHairline = Color(0xFF23252B)
+    val BorderCobalt = Color(0xFF0047FF)
 
-    val CyanPrimary = Color(0xFF22D3EE)
-    val CyanBright = Color(0xFF00E5FF)
-    val CyanContainer = Color(0xFF0B2A36)
+    val Cobalt = Color(0xFF0047FF)
+    val AccentText = Color(0xFF5B8CFF)
+    val AccentContainer = Color(0xFF081738)
 
-    val EmeraldLive = Color(0xFF10B981)
+    val EmeraldLive = Color(0xFF34C759)
     val EmeraldContainer = Color(0xFF072A20)
 
     val AmberWarn = Color(0xFFF59E0B)
     val AmberContainer = Color(0xFF2D2108)
 
-    val CrimsonAlert = Color(0xFFEF4444)
+    val CrimsonAlert = Color(0xFFFF6B6B)
     val CrimsonContainer = Color(0xFF2E1115)
 
-    val TextPrimary = Color(0xFFF1F5F9)
-    val TextSecondary = Color(0xFF94A3B8)
-    val TextMuted = Color(0xFF64748B)
+    val TextPrimary = Color(0xFFF5F5F7)
+    val TextSecondary = Color(0xFFA1A1A6)
+    val TextMuted = Color(0xFF6E6E73)
 }
 
 private val MirrorBridgeDarkScheme = darkColorScheme(
-    primary = StudioColors.CyanPrimary,
-    onPrimary = Color(0xFF041318),
-    primaryContainer = StudioColors.CyanContainer,
-    onPrimaryContainer = StudioColors.CyanBright,
+    primary = StudioColors.Cobalt,
+    onPrimary = Color.White,
+    primaryContainer = StudioColors.AccentContainer,
+    onPrimaryContainer = StudioColors.AccentText,
     secondary = StudioColors.EmeraldLive,
     onSecondary = Color(0xFF041A12),
     secondaryContainer = StudioColors.EmeraldContainer,

@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Terminal } from "lucide-react";
 import { bridgeApi } from "./bridgeApi";
+import { ArchytasLight } from "./components/ArchytasLight";
 import { AudioConsole } from "./components/AudioConsole";
 import { PairingPanel } from "./components/PairingPanel";
 import { PlatformMatrixModal } from "./components/PlatformMatrixModal";
@@ -37,12 +38,29 @@ export const App: React.FC = () => {
   const [matrixOpen, setMatrixOpen] = useState(false);
   const [pointerOpen, setPointerOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const telemetryRef = useRef<TelemetrySnapshot | null>(null);
+  const lastFrameTsRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  telemetryRef.current = telemetry;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
     }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   const refreshMonitors = useCallback(async () => {
@@ -77,15 +95,13 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const patchConfig = useCallback(
-    async (patch: Partial<BridgeConfig>) => {
-      if (!telemetry) return;
-      const next: BridgeConfig = { ...telemetry.config, ...patch };
-      const updated = await bridgeApi.updateConfig(next);
-      setTelemetry(updated);
-    },
-    [telemetry],
-  );
+  const patchConfig = useCallback(async (patch: Partial<BridgeConfig>) => {
+    const curr = telemetryRef.current;
+    if (!curr) return;
+    const next: BridgeConfig = { ...curr.config, ...patch };
+    const updated = await bridgeApi.updateConfig(next);
+    setTelemetry(updated);
+  }, []);
 
   // Initial load
   useEffect(() => {
@@ -106,17 +122,29 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
-  // Live preview frame polling (280 ms)
+  // Live preview frame polling (280 ms) — skips base64 decode & re-render when timestamp unchanged
   useEffect(() => {
+    let active = true;
     const id = window.setInterval(() => {
       bridgeApi
-        .getLatestFrame()
+        .getLatestFrame(lastFrameTsRef.current)
         .then((f) => {
+          if (!active) return;
+          if (!f) {
+            lastFrameTsRef.current = null;
+            setPreview(null);
+            return;
+          }
+          if (f.unchanged) return;
+          lastFrameTsRef.current = f.timestamp_ms;
           setPreview(f);
         })
         .catch(() => {});
     }, 280);
-    return () => window.clearInterval(id);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
   }, []);
 
   // A headset connected or disconnected: refresh the device lists
@@ -141,9 +169,10 @@ export const App: React.FC = () => {
   }, []);
 
   const toggleCaptions = useCallback(async () => {
-    if (!telemetry) return;
+    const curr = telemetryRef.current;
+    if (!curr) return;
     try {
-      const nextVisible = !telemetry.caption_overlay_visible;
+      const nextVisible = !curr.caption_overlay_visible;
       await bridgeApi.setCaptionOverlayVisible(nextVisible);
       setTelemetry(await bridgeApi.getTelemetry());
       showToast(
@@ -154,32 +183,34 @@ export const App: React.FC = () => {
     } catch (err) {
       showToast(String(err));
     }
-  }, [telemetry, showToast]);
+  }, [showToast]);
 
   const togglePointerMode = useCallback(async () => {
-    if (!telemetry) return;
+    const curr = telemetryRef.current;
+    if (!curr) return;
     try {
-      const nextEnabled = !telemetry.pointer_mode_enabled;
+      const nextEnabled = !curr.pointer_mode_enabled;
       await bridgeApi.setPointerEnabled(nextEnabled);
       setTelemetry(await bridgeApi.getTelemetry());
       refreshBluetooth();
       showToast(
         nextEnabled
-          ? `Pointer Mode enabled (${telemetry.pointer_grid_label})`
+          ? `Pointer Mode enabled (${curr.pointer_grid_label})`
           : "Pointer Mode disabled — audio restored",
       );
     } catch (err) {
       showToast(String(err));
     }
-  }, [telemetry, showToast, refreshBluetooth]);
+  }, [showToast, refreshBluetooth]);
 
-  // Global hotkeys: Ctrl+Shift+P = Privacy Shutter, Ctrl+Shift+C = Captions, Ctrl+Shift+G = Pointer Mode
+  // Global hotkeys (registered once): Ctrl+Shift+P = Shutter, Ctrl+Shift+C = Captions, Ctrl+Shift+G = Pointer
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
-        if (telemetry) {
-          patchConfig({ shutter_active: !telemetry.config.shutter_active });
+        const curr = telemetryRef.current;
+        if (curr) {
+          patchConfig({ shutter_active: !curr.config.shutter_active });
         }
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
@@ -191,7 +222,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [telemetry, patchConfig, toggleCaptions, togglePointerMode]);
+  }, [patchConfig, toggleCaptions, togglePointerMode]);
 
   if (!telemetry) {
     return (
@@ -206,6 +237,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
+      <ArchytasLight />
       <TopStatusBar
         telemetry={telemetry}
         onToggleShutter={() =>
@@ -379,7 +411,7 @@ export const App: React.FC = () => {
       <footer className="log-drawer">
         <div className="log-drawer-bar" onClick={() => setLogsOpen(!logsOpen)}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, overflow: "hidden" }}>
-            <Terminal size={12} color="#22d3ee" style={{ flexShrink: 0 }} />
+            <Terminal size={12} color="var(--accent-text)" style={{ flexShrink: 0 }} />
             <span style={{ flexShrink: 0 }}>DIAGNOSTICS ({logs.length})</span>
             {logs.length > 0 && (
               <span

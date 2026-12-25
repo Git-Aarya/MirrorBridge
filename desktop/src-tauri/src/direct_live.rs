@@ -505,10 +505,7 @@ async fn run_openai_realtime(
                                         state.append_caption_delta("ai", delta, "direct");
                                         let mut dl = state.direct_live.write();
                                         dl.last_transcript.push_str(delta);
-                                        if dl.last_transcript.len() > 260 {
-                                            let start = dl.last_transcript.len() - 260;
-                                            dl.last_transcript = dl.last_transcript[start..].to_string();
-                                        }
+                                        trim_transcript(&mut dl.last_transcript);
                                     }
                                 }
                                 _ => {}
@@ -524,9 +521,29 @@ async fn run_openai_realtime(
     }
 }
 
+fn trim_transcript(text: &mut String) {
+    let mut start = text.len().saturating_sub(260);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    if start > 0 {
+        text.drain(..start);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transcript_keeps_complete_unicode_characters() {
+        let suffix = "x".repeat(259);
+        for prefix in ["\u{e9}", "\u{2014}", "\u{1f600}"] {
+            let mut text = format!("{prefix}{suffix}");
+            trim_transcript(&mut text);
+            assert_eq!(text, suffix);
+        }
+    }
 
     #[test]
     fn resamples_24khz_to_16khz_preserving_duration() {

@@ -34,11 +34,14 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
   onOpenSettings,
   onRestartApp,
 }) => {
+  const fpsFill = `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, (config.fps - 1) / 14))})`;
+  const qualityFill = `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, (config.jpeg_quality - 45) / 47))})`;
+
   return (
-    <section className="panel preview-panel">
+    <section className="panel preview-panel" data-glow="">
       <div className="panel-header">
         <div className="panel-title">
-          <Monitor size={14} color="#22d3ee" />
+          <Monitor size={14} color="var(--accent-text)" />
           PC Screen Feed (Sent to Mobile / Live AI)
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -98,7 +101,7 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
 
           {!screenPermission && !config.shutter_active && (
             <div className="preview-overlay">
-              <MonitorX size={32} color="#f59e0b" />
+              <MonitorX size={32} color="var(--warn)" />
               <div style={{ fontWeight: 700, fontSize: 15 }}>Allow screen recording</div>
               <div style={{ color: "var(--text-secondary)", maxWidth: 400, fontSize: 12 }}>
                 macOS is hiding your other apps from MirrorBridge. Turn on MirrorBridge under
@@ -116,7 +119,7 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
 
           {config.shutter_active && (
             <div className="preview-overlay">
-              <EyeOff size={32} color="#f43f5e" />
+              <EyeOff size={32} color="var(--error)" />
               <div style={{ fontWeight: 700, fontSize: 15 }}>Privacy Shutter Engaged</div>
               <div style={{ color: "var(--text-secondary)", maxWidth: 360, fontSize: 12 }}>
                 Screen capture is suspended and your phone displays a solid privacy shield so
@@ -175,6 +178,7 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
               max={15}
               step={1}
               value={config.fps}
+              style={{ "--fill": fpsFill } as React.CSSProperties}
               onChange={(e) => onPatchConfig({ fps: Number(e.target.value) })}
             />
           </div>
@@ -189,6 +193,7 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
               max={92}
               step={1}
               value={config.jpeg_quality}
+              style={{ "--fill": qualityFill } as React.CSSProperties}
               onChange={(e) => onPatchConfig({ jpeg_quality: Number(e.target.value) })}
             />
           </div>

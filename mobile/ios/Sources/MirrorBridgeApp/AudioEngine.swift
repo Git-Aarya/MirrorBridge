@@ -41,6 +41,7 @@ public final class AudioEngine: ObservableObject {
     private let playbackFormat: AVAudioFormat
     private let processingState = AudioProcessingState()
 
+    private var interrupted = false
     private var isPlayerAttached = false
     private var isInputTapInstalled = false
     private let observerBox = NotificationObserverBox()
@@ -58,8 +59,7 @@ public final class AudioEngine: ObservableObject {
 
     // MARK: - Lifecycle
 
-    /// Activates the `AVAudioSession` (`.playAndRecord`, `.voiceChat`, `[.allowBluetooth, .defaultToSpeaker, .mixWithOthers]`)
-    /// and starts `AVAudioEngine` for real-time 16 kHz mono PCM playback and optional mic capture.
+    /// Starts mixed playback with optional microphone capture.
     public func start() {
         guard !isRunning else { return }
 
@@ -102,6 +102,7 @@ public final class AudioEngine: ObservableObject {
         }
         processingState.reset()
         isRunning = false
+        interrupted = false
         incomingAudioLevel = 0.0
         outgoingAudioLevel = 0.0
 
@@ -136,6 +137,12 @@ public final class AudioEngine: ObservableObject {
     /// Schedules an incoming 16 kHz mono PCM16LE chunk from the PC microphone for immediate playback.
     public func enqueueIncomingPCMicAudio(_ pcm16LEData: Data) {
         guard isRunning, !isPlaybackMuted, !pcm16LEData.isEmpty else { return }
+
+        guard !interrupted else { return }
+        if !engine.isRunning {
+            try? engine.start()
+            guard engine.isRunning else { return }
+        }
 
         // Keep jitter buffer tight (~160 ms ceiling) so voice bridge never accumulates stale lag.
         guard processingState.tryReservePlaybackSlot(maxPending: 8) else {
@@ -179,28 +186,45 @@ public final class AudioEngine: ObservableObject {
 
     private func configureAudioSession() throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(
-            .playAndRecord,
-            mode: .voiceChat,
-            options: [.allowBluetooth, .defaultToSpeaker, .mixWithOthers]
-        )
+        if isMicCaptureEnabled {
+            try session.setCategory(
+                .playAndRecord, mode: .voiceChat,
+                options: [.allowBluetooth, .defaultToSpeaker, .mixWithOthers]
+            )
+        } else {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        }
         try? session.setPreferredSampleRate(Double(BridgeProtocolConstants.audioSampleRate))
         try? session.setPreferredIOBufferDuration(0.020)
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
+        try session.setActive(true)
     }
 
     private func reconfigureInputTapIfNeeded() async {
         if isMicCaptureEnabled {
             let granted = await requestMicrophonePermission()
+            guard isRunning, isMicCaptureEnabled else { return }
             guard granted else {
                 isMicCaptureEnabled = false
                 lastError = "Microphone permission is required for iPhone Mic -> PC mode."
                 return
             }
-            installInputTapIfPermitted()
         } else {
             removeInputTap()
             outgoingAudioLevel = 0.0
+        }
+        resumeAudio()
+    }
+
+    private func resumeAudio() {
+        guard isRunning, !interrupted else { return }
+        do {
+            try configureAudioSession()
+            if isMicCaptureEnabled { installInputTapIfPermitted() }
+            if !engine.isRunning { try engine.start() }
+            if !playerNode.isPlaying { playerNode.play() }
+            refreshCurrentAudioRoute()
+        } catch {
+            lastError = "Audio resume error: \(error.localizedDescription)"
         }
     }
 
@@ -302,9 +326,8 @@ public final class AudioEngine: ObservableObject {
             queue: .main
         ) { [weak self] notification in
             let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            let optionsValue = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
             Task { @MainActor [weak self] in
-                self?.handleInterruption(typeValue: typeValue, optionsValue: optionsValue)
+                self?.handleInterruption(typeValue: typeValue)
             }
         }
 
@@ -318,32 +341,43 @@ public final class AudioEngine: ObservableObject {
             }
         }
 
-        observerBox.store([interruption, routeChange])
+        let configuration = center.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRunning, !self.engine.isRunning || !self.playerNode.isPlaying else { return }
+                self.resumeAudio()
+            }
+        }
+        let reset = center.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRunning else { return }
+                self.interrupted = false
+                self.removeInputTap()
+                self.playerNode.stop()
+                self.engine.stop()
+                self.processingState.reset()
+                self.resumeAudio()
+            }
+        }
+        observerBox.store([interruption, routeChange, configuration, reset])
     }
 
-    private func handleInterruption(typeValue: UInt?, optionsValue: UInt?) {
+    private func handleInterruption(typeValue: UInt?) {
         guard let typeValue,
               let type = AVAudioSession.InterruptionType(rawValue: typeValue)
         else { return }
 
         switch type {
         case .began:
+            guard isRunning else { return }
+            interrupted = true
             playerNode.pause()
         case .ended:
-            let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue ?? 0)
-            if options.contains(.shouldResume) && isRunning {
-                do {
-                    try configureAudioSession()
-                    if !engine.isRunning {
-                        try engine.start()
-                    }
-                    if !playerNode.isPlaying {
-                        playerNode.play()
-                    }
-                } catch {
-                    lastError = "Audio resume error: \(error.localizedDescription)"
-                }
-            }
+            interrupted = false
+            resumeAudio()
         @unknown default:
             break
         }

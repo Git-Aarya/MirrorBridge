@@ -50,8 +50,8 @@ pub fn build_pairing_info(state: &BridgeState) -> PairingInfo {
         .map(|code| {
             code.render::<svg::Color>()
                 .min_dimensions(210, 210)
-                .dark_color(svg::Color("#e6edf3"))
-                .light_color(svg::Color("#0b1017"))
+                .dark_color(svg::Color("#f5f5f7"))
+                .light_color(svg::Color("#0f1013"))
                 .quiet_zone(true)
                 .build()
         })
@@ -307,11 +307,16 @@ async fn handle_socket(socket: WebSocket, addr: SocketAddr, state: Arc<BridgeSta
     let mut video_rx = state.video_tx.subscribe();
     let mut mic_rx = state.pc_mic_tx.subscribe();
     let mut ctrl_rx = state.control_tx.subscribe();
+    let mut last_rx_ms = now_ms();
     let mut ping_interval = tokio::time::interval(Duration::from_secs(2));
 
     loop {
         tokio::select! {
             _ = ping_interval.tick() => {
+                if now_ms().saturating_sub(last_rx_ms) > 15_000 {
+                    state.push_log("warn", "server", "Mobile heartbeat timed out");
+                    break;
+                }
                 let ping = ServerMessage::Ping { ts_ms: now_ms() };
                 if let Ok(txt) = serde_json::to_string(&ping) {
                     if ws_tx.send(Message::Text(txt)).await.is_err() {
@@ -353,7 +358,15 @@ async fn handle_socket(socket: WebSocket, addr: SocketAddr, state: Arc<BridgeSta
                 }
             }
             incoming = ws_rx.next() => {
+                if let Some(Ok(_)) = &incoming {
+                    last_rx_ms = now_ms();
+                }
                 match incoming {
+                    Some(Ok(Message::Ping(payload))) => {
+                        if ws_tx.send(Message::Pong(payload)).await.is_err() {
+                            break;
+                        }
+                    }
                     Some(Ok(Message::Binary(bin))) => {
                         if let Ok((msg_type, _ts, payload)) = decode_binary_frame(&bin) {
                             if msg_type == MSG_AUDIO_PHONE_AI {

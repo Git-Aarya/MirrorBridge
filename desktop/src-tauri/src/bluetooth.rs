@@ -54,7 +54,7 @@ mod platform {
     use windows::core::{Interface, HSTRING, PWSTR};
     use windows::Devices::Enumeration::DeviceInformation;
     use windows::Media::Audio::{
-        AudioPlaybackConnection, AudioPlaybackConnectionOpenResultStatus,
+        AudioPlaybackConnection, AudioPlaybackConnectionOpenResultStatus, AudioPlaybackConnectionState,
     };
     use windows::Win32::Foundation::BOOL;
     use windows::Win32::Media::Audio::{
@@ -207,18 +207,50 @@ mod platform {
                 // Immediately apply current volume/mute & spawn lightweight session sync watcher
                 // (Windows creates the WASAPI A2DP session lazily once audio begins streaming)
                 let mgr = self.clone();
+                let bridge = state.clone();
                 let watched_name = device_name.to_string();
                 let _ = apply_wasapi_bt_volume(&watched_name, mgr.volume(), mgr.is_muted());
                 std::thread::Builder::new()
                     .name("mirrorbridge-bt-vol".into())
                     .spawn(move || {
+                        let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
                         while !stop_watcher.load(Ordering::Relaxed) {
-                            let _ = apply_wasapi_bt_volume(
-                                &watched_name,
-                                mgr.volume(),
-                                mgr.is_muted(),
-                            );
-                            std::thread::sleep(Duration::from_millis(500));
+                            {
+                                let mut active = mgr.active.lock();
+                                let Some(current) = active.as_ref() else { break };
+                                if !Arc::ptr_eq(&current.stop_watcher, &stop_watcher) {
+                                    break;
+                                }
+                                if matches!(current.conn.State(), Ok(AudioPlaybackConnectionState::Closed)) {
+                                    active.take();
+                                    bridge.bt_echo_guard_active.store(false, Ordering::Relaxed);
+                                    drop(active);
+                                    if initialized {
+                                        unsafe {
+                                            let _ = apply_wasapi_bt_volume_inner(
+                                                &watched_name,
+                                                1.0,
+                                                false,
+                                            );
+                                        }
+                                    }
+                                    bridge.push_log("info", "bluetooth", "Bluetooth audio connection closed");
+                                    break;
+                                }
+                            }
+                            if initialized {
+                                unsafe {
+                                    let _ = apply_wasapi_bt_volume_inner(
+                                        &watched_name,
+                                        mgr.volume(),
+                                        mgr.is_muted(),
+                                    );
+                                }
+                            }
+                            std::thread::sleep(Duration::from_millis(1200));
+                        }
+                        if initialized {
+                            unsafe { CoUninitialize() };
                         }
                     })
                     .ok();

@@ -80,11 +80,15 @@ export const AudioConsole: React.FC<Props> = ({
     client?.status.youtube_excluded || client?.status.lsposed_connected,
   );
 
+  const gateFill = `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, config.mic_noise_gate / 0.22))})`;
+  const micGainFill = `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, (config.mic_gain - 0.2) / 2.0))})`;
+  const outGainFill = `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, config.output_gain / 2.0))})`;
+
   return (
-    <section className="panel" style={{ flexShrink: 0 }}>
+    <section className="panel" data-glow="" style={{ flexShrink: 0 }}>
       <div className="panel-header">
         <div className="panel-title">
-          <Headphones size={14} color="#34d399" />
+          <Headphones size={14} color="var(--success)" />
           Bidirectional Headset Audio Console (16 kHz Low-Latency PCM)
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -125,8 +129,8 @@ export const AudioConsole: React.FC<Props> = ({
           {/* Channel 1: PC Mic -> Phone AI */}
           <div className="audio-channel">
             <div className="channel-head" style={{ flexWrap: "wrap" }}>
-              <div className="channel-title" style={{ color: "#22d3ee", whiteSpace: "nowrap" }}>
-                {config.mic_muted ? <MicOff size={14} color="#f43f5e" /> : <Mic size={14} />}
+              <div className="channel-title" style={{ color: "var(--accent-text)", whiteSpace: "nowrap" }}>
+                {config.mic_muted ? <MicOff size={14} color="var(--error)" /> : <Mic size={14} />}
                 PC Mic → AI
               </div>
               <div style={{ display: "flex", gap: 4 }}>
@@ -213,6 +217,7 @@ export const AudioConsole: React.FC<Props> = ({
                   max={0.22}
                   step={0.005}
                   value={config.mic_noise_gate}
+                  style={{ "--fill": gateFill } as React.CSSProperties}
                   onChange={(e) =>
                     onPatchConfig({ mic_noise_gate: Number(e.target.value) })
                   }
@@ -228,6 +233,7 @@ export const AudioConsole: React.FC<Props> = ({
                   max={2.2}
                   step={0.05}
                   value={config.mic_gain}
+                  style={{ "--fill": micGainFill } as React.CSSProperties}
                   onChange={(e) => onPatchConfig({ mic_gain: Number(e.target.value) })}
                 />
               </div>
@@ -256,7 +262,7 @@ export const AudioConsole: React.FC<Props> = ({
                 <span>
                   FLOOR: {Math.round(ambientFloor * 1000)} • TX: {txPackets.toLocaleString()}
                 </span>
-                <span style={{ color: gateOpen ? "#34d399" : "var(--text-muted)" }}>
+                <span style={{ color: gateOpen ? "var(--success)" : "var(--text-muted)" }}>
                   {gateOpen ? "GATE OPEN" : "GATE CLOSED"}
                 </span>
               </div>
@@ -266,11 +272,11 @@ export const AudioConsole: React.FC<Props> = ({
           {/* Channel 2: Phone AI Voice -> PC Headset */}
           <div className="audio-channel">
             <div className="channel-head" style={{ flexWrap: "wrap" }}>
-              <div className="channel-title" style={{ color: "#34d399", whiteSpace: "nowrap" }}>
+              <div className="channel-title" style={{ color: "var(--success)", whiteSpace: "nowrap" }}>
                 {config.phone_to_pc_enabled ? (
                   <Volume2 size={14} />
                 ) : (
-                  <VolumeX size={14} color="#f43f5e" />
+                  <VolumeX size={14} color="var(--error)" />
                 )}
                 AI Voice → Headset
               </div>
@@ -316,6 +322,7 @@ export const AudioConsole: React.FC<Props> = ({
                 max={2.0}
                 step={0.05}
                 value={config.output_gain}
+                style={{ "--fill": outGainFill } as React.CSSProperties}
                 onChange={(e) => onPatchConfig({ output_gain: Number(e.target.value) })}
               />
             </div>
@@ -338,7 +345,7 @@ export const AudioConsole: React.FC<Props> = ({
         {/* Optional Draggable Floating PC Caption Overlay Strip */}
         <div className="device-row" style={{ padding: "8px 11px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-            <Captions size={15} color={captionsVisible ? "#22d3ee" : "#62738c"} />
+            <Captions size={15} color={captionsVisible ? "var(--accent-text)" : "var(--text-tertiary)"} />
             <div>
               <div style={{ fontWeight: 700, fontSize: 12 }}>
                 Floating AI Text Overlay{" "}

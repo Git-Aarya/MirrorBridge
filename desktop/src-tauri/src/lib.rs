@@ -45,6 +45,7 @@ pub struct PreviewFrameResponse {
     pub width: u32,
     pub height: u32,
     pub timestamp_ms: u64,
+    pub unchanged: bool,
 }
 
 #[tauri::command]
@@ -64,15 +65,26 @@ fn regenerate_pin(app: State<'_, ManagedApp>) -> PairingInfo {
 }
 
 #[tauri::command]
-async fn get_latest_frame(app: State<'_, ManagedApp>) -> Result<Option<PreviewFrameResponse>, String> {
+async fn get_latest_frame(
+    app: State<'_, ManagedApp>,
+    since_ms: Option<u64>,
+) -> Result<Option<PreviewFrameResponse>, String> {
     let bridge = app.bridge.clone();
     tokio::task::spawn_blocking(move || {
         let guard = bridge.latest_frame.read();
-        guard.as_ref().map(|f| PreviewFrameResponse {
-            data_url: format!("data:image/jpeg;base64,{}", BASE64.encode(&f.jpeg)),
-            width: f.width,
-            height: f.height,
-            timestamp_ms: f.timestamp_ms,
+        guard.as_ref().map(|f| {
+            let unchanged = since_ms == Some(f.timestamp_ms);
+            PreviewFrameResponse {
+                data_url: if unchanged {
+                    String::new()
+                } else {
+                    format!("data:image/jpeg;base64,{}", BASE64.encode(&f.jpeg))
+                },
+                width: f.width,
+                height: f.height,
+                timestamp_ms: f.timestamp_ms,
+                unchanged,
+            }
         })
     })
     .await

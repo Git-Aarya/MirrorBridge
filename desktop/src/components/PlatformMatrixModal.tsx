@@ -8,10 +8,10 @@ interface Props {
 export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" data-glow="" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
           <div className="panel-title">
-            <ShieldAlert size={14} color="#22d3ee" />
+            <ShieldAlert size={14} color="var(--accent-text)" />
             Cross-Platform Capabilities &amp; Setup Matrix
           </div>
           <button className="btn-sm" onClick={onClose}>
@@ -55,7 +55,7 @@ export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
                   Windows Bluetooth HFP / Phone Link headset routing + USB/LAN PCM stream
                 </td>
                 <td>
-                  <strong style={{ color: "#34d399" }}>Yes</strong> via ADB Virtual Display +
+                  <strong style={{ color: "var(--success)" }}>Yes</strong> via ADB Virtual Display +
                   YouTube UID exclusion
                 </td>
               </tr>
@@ -80,7 +80,7 @@ export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
                   app buffer
                 </td>
                 <td>
-                  <strong style={{ color: "#34d399" }}>Yes (100% invisible background)</strong>
+                  <strong style={{ color: "var(--success)" }}>Yes (100% invisible background)</strong>
                 </td>
               </tr>
 
@@ -104,7 +104,7 @@ export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
                   <em>(iOS sandbox blocks cross-app mic injection)</em>
                 </td>
                 <td>
-                  <strong style={{ color: "#f59e0b" }}>Limited by iOS</strong> (single foreground
+                  <strong style={{ color: "var(--warn)" }}>Limited by iOS</strong> (single foreground
                   screen share &amp; shared audio route — use Direct Live for free phone)
                 </td>
               </tr>
@@ -125,7 +125,7 @@ export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
                   <strong>Native Direct:</strong> PC headset mic directly to Live API
                 </td>
                 <td>
-                  <strong style={{ color: "#34d399" }}>Yes (phone 100% untouched)</strong>
+                  <strong style={{ color: "var(--success)" }}>Yes (phone 100% untouched)</strong>
                 </td>
               </tr>
             </tbody>
@@ -133,7 +133,7 @@ export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <div className="audio-channel">
-              <div style={{ fontWeight: 700, color: "#22d3ee" }}>
+              <div style={{ fontWeight: 700, color: "var(--accent-text)" }}>
                 Quickstart: Unrooted Android + Gemini Live
               </div>
               <ol style={{ margin: 0, paddingLeft: 16, color: "var(--text-secondary)", lineHeight: 1.55 }}>
@@ -144,7 +144,7 @@ export const PlatformMatrixModal: React.FC<Props> = ({ onClose }) => {
               </ol>
             </div>
             <div className="audio-channel">
-              <div style={{ fontWeight: 700, color: "#34d399" }}>
+              <div style={{ fontWeight: 700, color: "var(--success)" }}>
                 Quickstart: iOS + Windows / macOS
               </div>
               <ol style={{ margin: 0, paddingLeft: 16, color: "var(--text-secondary)", lineHeight: 1.55 }}>

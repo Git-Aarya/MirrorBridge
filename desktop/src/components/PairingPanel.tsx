@@ -87,8 +87,10 @@ export const PairingPanel: React.FC<Props> = ({
     );
   };
 
+  const btVolFill = `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, bluetooth?.volume ?? 1))})`;
+
   return (
-    <section className="panel" style={{ flex: 1 }}>
+    <section className="panel" data-glow="" style={{ flex: 1 }}>
       <div className="tabs-bar">
         <button
           className={`tab-btn ${tab === "pair" ? "active" : ""}`}
@@ -188,7 +190,7 @@ export const PairingPanel: React.FC<Props> = ({
                 }}
               >
                 <span style={{ fontWeight: 700, fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}>
-                  <Smartphone size={13} color="#22d3ee" />
+                  <Smartphone size={13} color="var(--accent-text)" />
                   {client ? `${client.device_name} (${client.platform.toUpperCase()})` : "No Phone Paired"}
                 </span>
                 {client && (
@@ -239,7 +241,7 @@ export const PairingPanel: React.FC<Props> = ({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                 ADB Status:{" "}
-                <strong style={{ color: adb?.adb_available ? "#34d399" : "#f59e0b" }}>
+                <strong style={{ color: adb?.adb_available ? "var(--success)" : "var(--warn)" }}>
                   {adb?.adb_available ? "Detected" : "Not Found"}
                 </strong>
               </span>
@@ -327,7 +329,7 @@ export const PairingPanel: React.FC<Props> = ({
             </div>
 
             <div className="audio-channel">
-              <div className="channel-title" style={{ color: "#22d3ee" }}>
+              <div className="channel-title" style={{ color: "var(--accent-text)" }}>
                 <Smartphone size={14} /> iPhone: MirrorBridge app over Wi-Fi
               </div>
               <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
@@ -341,7 +343,7 @@ export const PairingPanel: React.FC<Props> = ({
             </div>
 
             <div className="audio-channel">
-              <div className="channel-title" style={{ color: "#22d3ee" }}>
+              <div className="channel-title" style={{ color: "var(--accent-text)" }}>
                 <Airplay size={14} /> iPhone without the app: AirPlay
               </div>
               <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
@@ -355,7 +357,7 @@ export const PairingPanel: React.FC<Props> = ({
             </div>
 
             <div className="audio-channel">
-              <div className="channel-title" style={{ color: "#22d3ee" }}>
+              <div className="channel-title" style={{ color: "var(--accent-text)" }}>
                 <Smartphone size={14} /> Android: MirrorBridge app
               </div>
               <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
@@ -365,7 +367,7 @@ export const PairingPanel: React.FC<Props> = ({
             </div>
 
             <div className="audio-channel">
-              <div className="channel-title" style={{ color: "#34d399" }}>
+              <div className="channel-title" style={{ color: "var(--success)" }}>
                 <Headphones size={14} /> Bluetooth headset on this Mac
               </div>
               <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
@@ -390,7 +392,7 @@ export const PairingPanel: React.FC<Props> = ({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                 Active Sink:{" "}
-                <strong style={{ color: bluetooth?.active_device_name ? "#34d399" : "var(--text-muted)" }}>
+                <strong style={{ color: bluetooth?.active_device_name ? "var(--success)" : "var(--text-muted)" }}>
                   {bluetooth?.active_device_name ?? "Disconnected"}
                 </strong>
               </span>
@@ -409,8 +411,8 @@ export const PairingPanel: React.FC<Props> = ({
             {bluetooth?.supported && (
               <div className="audio-channel">
                 <div className="channel-head">
-                  <div className="channel-title" style={{ color: bluetooth.muted ? "#fda4af" : "#22d3ee" }}>
-                    {bluetooth.muted ? <VolumeX size={14} color="#f43f5e" /> : <Volume2 size={14} />}
+                  <div className="channel-title" style={{ color: bluetooth.muted ? "var(--error)" : "var(--accent-text)" }}>
+                    {bluetooth.muted ? <VolumeX size={14} color="var(--error)" /> : <Volume2 size={14} />}
                     Bluetooth Sink Volume
                   </div>
                   <button
@@ -436,6 +438,7 @@ export const PairingPanel: React.FC<Props> = ({
                     max={1}
                     step={0.02}
                     value={bluetooth.volume}
+                    style={{ "--fill": btVolFill } as React.CSSProperties}
                     onChange={(e) => onSetBluetoothVolume(Number(e.target.value))}
                   />
                 </div>
@@ -573,7 +576,7 @@ export const PairingPanel: React.FC<Props> = ({
 
             {directLive.last_transcript && (
               <div className="code-line" style={{ flexDirection: "column", alignItems: "flex-start" }}>
-                <span style={{ color: "#22d3ee", fontSize: 10 }}>LIVE TRANSCRIPT</span>
+                <span style={{ color: "var(--accent-text)", fontSize: 10 }}>LIVE TRANSCRIPT</span>
                 <span>{directLive.last_transcript}</span>
               </div>
             )}

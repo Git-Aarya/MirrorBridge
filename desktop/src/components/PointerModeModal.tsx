@@ -75,13 +75,13 @@ export const PointerModeModal: React.FC<Props> = ({
   const routeBadge = (() => {
     switch (snap.active_injection_route) {
       case "direct-live":
-        return { text: "DIRECT LIVE • SILENT NATIVE", color: "#34d399" };
+        return { text: "DIRECT LIVE • SILENT NATIVE", color: "#34c759" };
       case "lsposed-mic":
-        return { text: "LSPOSED • SILENT MIC HOOK", color: "#34d399" };
+        return { text: "LSPOSED • SILENT MIC HOOK", color: "#34c759" };
       case "pc-speaker":
-        return { text: "PC SPEAKER → PHONE MIC", color: "#22d3ee" };
+        return { text: "PC SPEAKER → PHONE MIC", color: "#5b8cff" };
       default:
-        return { text: "UNROOTED PHONE • PICK SPEAKER OR GEM", color: "#fbbf24" };
+        return { text: "UNROOTED PHONE • PICK SPEAKER OR GEM", color: "#f59e0b" };
     }
   })();
 
@@ -89,12 +89,13 @@ export const PointerModeModal: React.FC<Props> = ({
     <div className="modal-backdrop" onClick={onClose}>
       <div
         className="modal-card"
+        data-glow=""
         style={{ width: "min(700px, 95vw)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="panel-header">
           <div className="panel-title">
-            <Crosshair size={14} color="#22d3ee" />
+            <Crosshair size={14} color="var(--accent-text)" />
             Pointer Guidance Mode (Optional)
             <span className="os-tag" style={{ marginLeft: 6 }}>
               {isPrecision
@@ -175,7 +176,7 @@ export const PointerModeModal: React.FC<Props> = ({
               <div>
                 <div style={{ fontWeight: 600, fontSize: 12 }}>
                   {s.mute_ai_voice ? (
-                    <VolumeX size={12} color="#22d3ee" style={{ display: "inline", marginRight: 5 }} />
+                    <VolumeX size={12} color="var(--accent-text)" style={{ display: "inline", marginRight: 5 }} />
                   ) : (
                     <Volume2 size={12} style={{ display: "inline", marginRight: 5 }} />
                   )}
@@ -253,7 +254,7 @@ export const PointerModeModal: React.FC<Props> = ({
               <div>
                 <div style={{ fontWeight: 600, fontSize: 12 }}>Hide Overlay from Capture</div>
                 <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  Prevents AI from seeing its own cyan highlights (no loop)
+                  Prevents AI from seeing its own cobalt highlights (no loop)
                 </div>
               </div>
               <button
@@ -285,7 +286,7 @@ export const PointerModeModal: React.FC<Props> = ({
           {/* Honest Instruction Priming & Speaker Selector */}
           <div className="audio-channel" style={{ gap: 8 }}>
             <div className="channel-head" style={{ flexWrap: "wrap", gap: 6 }}>
-              <div className="channel-title" style={{ color: "#22d3ee" }}>
+              <div className="channel-title" style={{ color: "var(--accent-text)" }}>
                 <Radio size={13} />
                 Prime AI Instructions
                 <span
@@ -378,7 +379,7 @@ export const PointerModeModal: React.FC<Props> = ({
                 fontSize: 11,
                 color:
                   snap.active_injection_route === "unrooted-blocked"
-                    ? "#fbbf24"
+                    ? "var(--warn)"
                     : "var(--text-muted)",
                 display: "flex",
                 justifyContent: "space-between",
@@ -395,7 +396,7 @@ export const PointerModeModal: React.FC<Props> = ({
           {/* Live Test Directive */}
           <div className="audio-channel" style={{ gap: 8 }}>
             <div className="channel-head">
-              <div className="channel-title" style={{ color: "#34d399" }}>
+              <div className="channel-title" style={{ color: "var(--success)" }}>
                 Test Pinpoint Highlight &amp; Caption Filter
               </div>
               <button

@@ -7,6 +7,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.SystemClock
 import com.mirrorbridge.android.ipc.LocalIpcServer
 import com.mirrorbridge.android.protocol.ClientCapabilities
 import com.mirrorbridge.android.protocol.ControlMessage
@@ -104,6 +105,7 @@ class BridgeClient(
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(5, TimeUnit.SECONDS)
+        .pingInterval(10, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -138,6 +140,10 @@ class BridgeClient(
     @Volatile
     private var currentIsUsb: Boolean = true
 
+    private var retryJob: Job? = null
+    private var retryDelayMs = 1000L
+    private var userInitiatedDisconnect = true
+    @Volatile private var lastReceivedAtMs = 0L
     private var heartbeatJob: Job? = null
     private var statsJob: Job? = null
 
@@ -216,6 +222,7 @@ class BridgeClient(
         )
     }
 
+    @Synchronized
     fun connect(host: String, port: Int, pin: String, isUsb: Boolean = false) {
         val cleanHost = host.trim()
         val cleanPin = pin.trim()
@@ -229,29 +236,68 @@ class BridgeClient(
         }
 
         disconnectInternal(emitDisconnected = false)
-
-        val attemptId = attemptCounter.incrementAndGet()
-        activeAttemptId = attemptId
+        userInitiatedDisconnect = false
+        retryDelayMs = 1000L
         currentHost = cleanHost
         currentPort = port
         currentPin = cleanPin
         currentIsUsb = isUsb
 
-        _shutterActive.value = false
-        clearDisplayedFrame()
-        resetStats()
-        _connectionState.value = ConnectionState.Connecting(cleanHost, port, isUsb)
+        openSocket()
+    }
 
-        val wsUrl = "ws://$cleanHost:$port/ws"
-        val request = Request.Builder().url(wsUrl).build()
+    private fun openSocket() {
+        retryJob?.cancel()
+        retryJob = null
+        val attemptId = attemptCounter.incrementAndGet()
+        activeAttemptId = attemptId
+        _connectionState.value = ConnectionState.Connecting(currentHost, currentPort, currentIsUsb)
+        val request = Request.Builder().url("ws://$currentHost:$currentPort/ws").build()
         webSocket = okHttpClient.newWebSocket(request, BridgeWebSocketListener(attemptId))
     }
 
+    @Synchronized
     fun disconnect() {
+        userInitiatedDisconnect = true
+        currentPin = ""
         disconnectInternal(emitDisconnected = true)
     }
 
+    private fun stale() = isConnected && SystemClock.elapsedRealtime() - lastReceivedAtMs > 14_000L
+
+    @Synchronized
+    fun reconnectIfNeeded() {
+        if (userInitiatedDisconnect) return
+        if (retryJob != null || stale()) {
+            disconnectInternal(false)
+            openSocket()
+        }
+    }
+
+    @Synchronized
+    private fun socketLost(attemptId: Long, authError: String? = null) {
+        if (attemptId != activeAttemptId || userInitiatedDisconnect) return
+        disconnectInternal(false)
+        if (authError != null) {
+            currentPin = ""
+            _connectionState.value = ConnectionState.Error(authError, isAuthError = true)
+            return
+        }
+        _connectionState.value = ConnectionState.Connecting(currentHost, currentPort, currentIsUsb)
+        val generation = activeAttemptId
+        val waitMs = retryDelayMs
+        retryDelayMs = (waitMs * 2).coerceAtMost(8000L)
+        retryJob = scope.launch {
+            delay(waitMs)
+            synchronized(this@BridgeClient) {
+                if (generation == activeAttemptId && !userInitiatedDisconnect) openSocket()
+            }
+        }
+    }
+
     private fun disconnectInternal(emitDisconnected: Boolean) {
+        retryJob?.cancel()
+        retryJob = null
         activeAttemptId = attemptCounter.incrementAndGet()
         heartbeatJob?.cancel()
         heartbeatJob = null
@@ -260,7 +306,7 @@ class BridgeClient(
 
         val ws = webSocket
         webSocket = null
-        runCatching { ws?.close(1000, "client_disconnect") }
+        if (emitDisconnected) ws?.close(1000, "client_disconnect") else ws?.cancel()
 
         latestPendingJpeg.set(null)
         clearDisplayedFrame()
@@ -511,7 +557,7 @@ class BridgeClient(
         private val attemptId: Long
     ) : WebSocketListener() {
 
-        override fun onOpen(webSocket: WebSocket, response: Response) {
+        override fun onOpen(webSocket: WebSocket, response: Response) = synchronized(this@BridgeClient) {
             if (attemptId != activeAttemptId) {
                 webSocket.close(1000, "stale")
                 return
@@ -536,10 +582,12 @@ class BridgeClient(
                 )
             )
             webSocket.send(MirrorProtocol.encodeControl(hello))
+            Unit
         }
 
-        override fun onMessage(webSocket: WebSocket, text: String) {
+        override fun onMessage(webSocket: WebSocket, text: String) = synchronized(this@BridgeClient) {
             if (attemptId != activeAttemptId) return
+            lastReceivedAtMs = SystemClock.elapsedRealtime()
             windowBytes.addAndGet(text.length.toLong())
 
             val msg = try {
@@ -550,6 +598,7 @@ class BridgeClient(
 
             when (msg) {
                 is ControlMessage.AuthOk -> {
+                    retryDelayMs = 1000L
                     _streamConfig.value = msg.config
                     applyShutterState(msg.config.shutterActive)
                     _connectionState.value = ConnectionState.Connected(
@@ -565,14 +614,11 @@ class BridgeClient(
                 }
 
                 is ControlMessage.AuthErr -> {
-                    heartbeatJob?.cancel()
-                    statsJob?.cancel()
                     val readableReason = when (msg.reason) {
                         "invalid_pin" -> "Invalid PIN. Check the 6-digit PIN on your PC."
                         else -> "Authentication rejected: ${msg.reason}"
                     }
-                    _connectionState.value = ConnectionState.Error(readableReason, isAuthError = true)
-                    webSocket.close(MirrorProtocol.WS_CLOSE_AUTH_ERR, msg.reason)
+                    socketLost(attemptId, readableReason)
                 }
 
                 is ControlMessage.Ping -> {
@@ -600,10 +646,12 @@ class BridgeClient(
                 is ControlMessage.ClientStatus,
                 is ControlMessage.Unknown -> Unit
             }
+            Unit
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
             if (attemptId != activeAttemptId) return
+            lastReceivedAtMs = SystemClock.elapsedRealtime()
             val raw = bytes.toByteArray()
             windowBytes.addAndGet(raw.size.toLong())
             if (raw.size < MirrorProtocol.BINARY_HEADER_SIZE) return
@@ -633,38 +681,19 @@ class BridgeClient(
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            webSocket.close(code, reason)
+            if (code == MirrorProtocol.WS_CLOSE_AUTH_ERR) {
+                socketLost(attemptId, "Invalid PIN (code 4001)")
+            } else {
+                webSocket.close(code, reason)
+            }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (attemptId != activeAttemptId) return
-            heartbeatJob?.cancel()
-            statsJob?.cancel()
-            clearDisplayedFrame()
-            if (code == MirrorProtocol.WS_CLOSE_AUTH_ERR) {
-                if (_connectionState.value !is ConnectionState.Error) {
-                    _connectionState.value = ConnectionState.Error(
-                        message = "Invalid PIN (code 4001)",
-                        isAuthError = true
-                    )
-                }
-            } else if (_connectionState.value !is ConnectionState.Error) {
-                _connectionState.value = ConnectionState.Disconnected
-            }
+            socketLost(attemptId, if (code == MirrorProtocol.WS_CLOSE_AUTH_ERR) "Invalid PIN (code 4001)" else null)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            if (attemptId != activeAttemptId) return
-            heartbeatJob?.cancel()
-            statsJob?.cancel()
-            clearDisplayedFrame()
-            val detail = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
-            val hint = if (currentIsUsb) {
-                "USB tunnel unreachable ($detail). Run 'adb reverse tcp:7878 tcp:7878' or open MirrorBridge Desktop."
-            } else {
-                "Connection failed ($detail)"
-            }
-            _connectionState.value = ConnectionState.Error(hint)
+            socketLost(attemptId)
         }
     }
 
@@ -766,7 +795,10 @@ class BridgeClient(
         heartbeatJob?.cancel()
         heartbeatJob = scope.launch {
             while (isActive && attemptId == activeAttemptId) {
-                sendControlMessage(ControlMessage.Ping(tsMs = System.currentTimeMillis()))
+                if (stale() || !sendControlMessage(ControlMessage.Ping(tsMs = System.currentTimeMillis()))) {
+                    socketLost(attemptId)
+                    break
+                }
                 delay(HEARTBEAT_INTERVAL_MS)
             }
         }
