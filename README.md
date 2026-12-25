@@ -3,8 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Git-Aarya/MirrorBridge/releases/latest"><img src="https://img.shields.io/github/v/release/Git-Aarya/MirrorBridge?style=flat-square&color=0047ff&label=Download" alt="Latest Release" /></a>
   <a href="https://github.com/Git-Aarya/MirrorBridge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Git-Aarya/MirrorBridge/ci.yml?style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/Git-Aarya/MirrorBridge/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img src="https://img.shields.io/github/issues/Git-Aarya/MirrorBridge/good%20first%20issue?style=flat-square&color=0047ff&label=good%20first%20issues" alt="Good First Issues" /></a>
+  <a href="https://github.com/Git-Aarya/MirrorBridge/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22"><img src="https://img.shields.io/github/issues/Git-Aarya/MirrorBridge/help%20wanted?style=flat-square&color=5b8cff&label=help%20wanted" alt="Help Wanted" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-34c759?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Desktop-Windows%20%7C%20macOS-0f1013?style=flat-square" alt="Windows and macOS" />
   <img src="https://img.shields.io/badge/Mobile-Android%20%7C%20iOS%20%7C%20Web-0f1013?style=flat-square" alt="Android, iOS, and Web" />
@@ -22,14 +23,15 @@
   <a href="#architecture">Architecture</a> •
   <a href="#honest-platform-capabilities">Platform Matrix</a> •
   <a href="#build-from-source">Build</a> •
-  <a href="#license">License</a>
+  <a href="#contributing">Contribute</a> •
+  <a href="ROADMAP.md">Roadmap</a>
 </p>
 
 ---
 
 ## Download
 
-Grab prebuilt packages directly from the [**Latest GitHub Release**](https://github.com/Git-Aarya/MirrorBridge/releases/latest) — no Rust, Node, or Android Studio required:
+Prebuilt packages are published on [**GitHub Releases**](https://github.com/Git-Aarya/MirrorBridge/releases) (or [build from source](#build-from-source) in 1 command):
 
 | Platform | Package | What to Pick |
 | :--- | :--- | :--- |
@@ -61,15 +63,21 @@ Consumer desktop clients for **Gemini** and **ChatGPT** often restrict real-time
 
 <table>
   <tr>
-    <td width="55%" valign="top">
+    <td width="46%" valign="top">
       <strong>Windows Native Bluetooth A2DP Audio Sink</strong><br />
       Route phone AI voice straight into your PC headset with independent per-session volume and a 1-click <strong>Mute BT</strong> button that never affects other PC apps.
       <br /><br />
       <img src="docs/images/bt-audio-sink.png" alt="MirrorBridge Bluetooth Audio Sink tab with per-session volume slider and Mute BT button" width="100%" />
     </td>
-    <td width="45%" valign="top">
-      <strong>Optional Minimal Floating Caption Overlay (<code>Ctrl+Shift+C</code>)</strong><br />
-      Frameless, translucent, draggable anywhere on your desktop. Displays exact live text relayed from Gemini/ChatGPT via the Android app — <strong>zero speech-to-text lag</strong>, hover-only controls.
+    <td width="30%" valign="top">
+      <strong>Zero-Install Mobile Web Bridge</strong><br />
+      Scan QR in iPhone Safari or Android Chrome — includes dual keep-awake, <code>AudioContext</code> recovery, and auto-reconnect.
+      <br /><br />
+      <img src="docs/images/mobile-web.png" alt="MirrorBridge mobile web bridge connect view" width="100%" />
+    </td>
+    <td width="24%" valign="top">
+      <strong>Minimal Floating Captions (<code>Ctrl+Shift+C</code>)</strong><br />
+      Frameless, draggable overlay showing live zero-STT AI text from Android / Direct Live.
       <br /><br />
       <img src="docs/images/caption-overlay.png" alt="MirrorBridge minimal draggable floating PC caption overlay" width="100%" />
     </td>
@@ -83,9 +91,9 @@ Consumer desktop clients for **Gemini** and **ChatGPT** often restrict real-time
 ### Desktop (`desktop/` — Rust + Tauri v2 + React/TypeScript)
 - **Adaptive Screen Capture**: Native Windows (DXGI/Win32) & macOS (CoreGraphics/ScreenCaptureKit) via `xcap` with a **48×27 luma delta frame-skipper** that skips static desktop frames (~75–85% bandwidth saved) while keeping code and text razor sharp.
 - **Privacy Shutter & Frame Freeze**: Press **`Ctrl+Shift+P`** anytime to instantly halt capture and display an opaque privacy shield on your phone.
-- **Bidirectional Headset Audio Engine**: Native WASAPI / CoreAudio (`cpal`) 16 kHz mono PCM16 pipeline featuring an **adaptive ambient noise gate** (default `120`, 280 ms hysteresis hold, 60 ms release, 2-second room calibration) and Push-to-Talk.
+- **Bidirectional Headset Audio Engine**: Native WASAPI / CoreAudio (`cpal`) 16 kHz mono PCM16 pipeline featuring automatic headset hot-plug switching & stream error recovery on Windows and macOS, an **adaptive ambient noise gate** (default `120`, 280 ms hysteresis hold, 60 ms release, post-gain RMS metering, 2-second room calibration), Push-to-Talk, and **Live Phone Mic Pass-Through** (with built-in anti-feedback guard) to route your PC headset mic to a separate speaker, 3.5mm/USB-C audio cable, or HFP AG endpoint for unrooted phones.
 - **Windows Bluetooth A2DP Sink + Per-Session Volume/Mute**: Built-in WinRT `AudioPlaybackConnection` receiver paired with CoreAudio `IAudioSessionManager2` / `ISimpleAudioVolume` controls so you can adjust or mute *only* incoming phone audio inside MirrorBridge.
-- **Embedded Zero-Install Mobile Web Receiver**: Served directly from the Rust server at `GET /` with rotating **6-digit PIN** authentication and mDNS (`_mirrorbridge._tcp.local.`).
+- **Embedded Zero-Install Mobile Web Receiver**: Served directly from the Rust server at `GET /` with rotating **6-digit PIN** auth, mDNS (`_mirrorbridge._tcp.local.`), dual screen keep-awake (Wake Lock + non-HTTPS video loop), `AudioContext` anti-suspend keepalive, and automatic exponential-backoff reconnect.
 - **Optional Click-Through Pointer Guidance Mode (`Ctrl+Shift+G`, Off by Default)**: Let the AI highlight exact buttons or regions directly on your PC monitor with animated cobalt callouts. Automatically adapts a dynamic aspect-ratio coordinate grid (`A–J × 1–6` on 16:10, `A–K × 1–6` on 16:9, `A–N × 1–6` on 21:9, portrait-aware) stamped strictly onto the outbound AI frame (invisible on your screen), parses `[[C4 "Label"]]` / box directives while stripping coordinate tags from live captions, supports **silent mic instruction injection** (synthesized locally into the outgoing AI mic stream without playing on your headset), and hooks native `highlight_screen` tool calls + optional silent text-only mode in Direct Live.
 - **Optional Zero-Phone Direct Live Mode**: Stream your PC screen + headset directly to the **Gemini Multimodal Live API** or **OpenAI Realtime API** (API keys stay strictly in RAM — never saved to disk).
 
@@ -141,7 +149,7 @@ See [shared/PROTOCOL.md](shared/PROTOCOL.md) for the canonical binary (`9-byte L
 | :--- | :--- | :--- | :--- | :--- |
 | **PC Screen → AI Vision** | **Screen Share** (MirrorBridge web or app visible on screen; Gemini locks Android's picker to *Entire screen*) | **Virtual Camera Feed Only (`Camera2` hook)** — recommended over **wired USB** | **Screen Share** via SwiftUI app or instant Safari QR bridge | Native PC screen capture directly to Gemini Live API |
 | **AI Voice → PC Headset** | **Windows BT A2DP Sink** (with in-app BT volume & mute) or Android `AudioPlaybackCapture` | **`AudioTrack` hook** over wired USB/LAN | **Windows BT A2DP Sink** or ReplayKit Broadcast Audio | Native WASAPI / CoreAudio directly to PC headset |
-| **PC Headset Mic → AI** | Phone mic / Bluetooth multipoint headset | **`AudioRecord` hook** over wired USB/LAN | Phone mic / Bluetooth HFP | Native WASAPI / CoreAudio mic directly to Live API |
+| **PC Headset Mic → AI** | **Live Phone Mic Pass-Through** (Laptop Speakers / 3.5mm / USB-C / HFP AG) — unrooted Android blocks software mic injection | **`AudioRecord` hook** over wired USB/LAN | **Live Phone Mic Pass-Through** (Laptop/MacBook Speakers / USB-C audio interface) | Native WASAPI / CoreAudio mic directly to Live API |
 | **Zero-STT Live Text Overlay on PC** | **Yes** (native Android app `LiveCaptionAccessibilityService`) | **Yes** | Direct Live only (iOS cannot read other apps' UI) | **Yes** (native API text stream) |
 | **Phone Background Multitasking** | **Not supported yet** *(deferred — see [Roadmap](#roadmap))* | **Experimental** (via `Camera2` hook over wired USB) | **Not supported** (iOS sandbox; use Direct PC Live) | **Yes** (phone untouched) |
 
@@ -215,9 +223,7 @@ open MirrorBridge.xcodeproj
 
 ## Roadmap
 
-- **Unrooted Background Phone Multitasking (Deferred)**: Because the Gemini Android app currently disables Android's *"Share a single app"* option (`createConfigForDefaultDisplay()`), screen sharing requires MirrorBridge to remain visible on the active display on unrooted devices. We may revisit headless multi-display approaches later.
-- **Prebuilt GitHub Releases**: Automated CI builds for Windows `.msi`/`.exe`, macOS `.dmg`, and signed release Android APKs.
-- **Region / Single-Window Capture**: Capture a single desktop application window or custom crop rectangle in addition to full displays.
+See [ROADMAP.md](ROADMAP.md) for the full near-term and medium-term plan (including prebuilt `v0.1.0` releases, single-window capture, persistent preferences, Android in-app QR scanner, and Apple hardware verification).
 
 ---
 
@@ -253,7 +259,18 @@ MirrorBridge/
 
 ## Contributing
 
-Contributions, macOS/iOS testing, and PRs are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), and the dedicated [iOS & macOS Contributor Checklist](docs/APPLE_CONTRIBUTORS.md) to get started quickly.
+MirrorBridge welcomes contributors of all experience levels — whether you write **Rust**, **React/TypeScript**, **Kotlin/Jetpack Compose**, or **Swift/SwiftUI**, or simply want to test on **macOS / iPhone / iPad**!
+
+| Ways to Jump In | Link |
+| :--- | :--- |
+| **New to MirrorBridge?** | Browse [`good first issue`](https://github.com/Git-Aarya/MirrorBridge/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) |
+| **Ready for bigger features?** | Browse [`help wanted`](https://github.com/Git-Aarya/MirrorBridge/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) |
+| **Have a Mac / iPhone / iPad?** | Check [docs/APPLE_CONTRIBUTORS.md](docs/APPLE_CONTRIBUTORS.md) & [Issue #1](https://github.com/Git-Aarya/MirrorBridge/issues/1) |
+| **Questions, ideas, or show your setup?** | Join [GitHub Discussions](https://github.com/Git-Aarya/MirrorBridge/discussions) |
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), and [shared/PROTOCOL.md](shared/PROTOCOL.md). All participants agree to our [Code of Conduct](CODE_OF_CONDUCT.md); report security issues privately via [SECURITY.md](SECURITY.md).
+
+If MirrorBridge saves you time, consider giving the repo a ⭐ on GitHub to help others discover it!
 
 ## License
 
