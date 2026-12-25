@@ -1,8 +1,9 @@
 <p align="center">
-  <img src="docs/images/banner.jpg" alt="MirrorBridge — Lightweight PC Screen & Headset Bridge for Live AI" width="100%" />
+  <img src="docs/images/social-preview.png" alt="MirrorBridge — Lightweight PC Screen & Headset Bridge for Live AI" width="100%" />
 </p>
 
 <p align="center">
+  <a href="https://github.com/Git-Aarya/MirrorBridge/releases/latest"><img src="https://img.shields.io/github/v/release/Git-Aarya/MirrorBridge?style=flat-square&color=0047ff&label=Download" alt="Latest Release" /></a>
   <a href="https://github.com/Git-Aarya/MirrorBridge/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Git-Aarya/MirrorBridge/ci.yml?style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="https://github.com/Git-Aarya/MirrorBridge/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img src="https://img.shields.io/github/issues/Git-Aarya/MirrorBridge/good%20first%20issue?style=flat-square&color=0047ff&label=good%20first%20issues" alt="Good First Issues" /></a>
   <a href="https://github.com/Git-Aarya/MirrorBridge/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22"><img src="https://img.shields.io/github/issues/Git-Aarya/MirrorBridge/help%20wanted?style=flat-square&color=5b8cff&label=help%20wanted" alt="Help Wanted" /></a>

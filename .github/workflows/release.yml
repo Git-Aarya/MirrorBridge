@@ -167,11 +167,16 @@ jobs:
           | **Android Rooted Camera Module** | \`MirrorBridge-${TAG}-android-lsposed-rooted.apk\` | *Optional, rooted Android only* — \`Camera2\` virtual camera feed (recommended over wired USB) |
           | **iOS (Safari / Xcode)** | Zero-install via QR scan, or \`MirrorBridge-${TAG}-ios-xcode-source.zip\` | Scan desktop QR code in iOS Safari immediately, or build native SwiftUI app with XcodeGen |
 
+          ### Highlights
+          - **Archytas Obsidian & Cobalt UI** across Desktop HUD, floating overlays, zero-install mobile web viewer, Android, and iOS
+          - **Keep-Listening & Session Continuity**: dual screen keep-awake (Wake Lock + non-HTTPS video loop), \`AudioContext\` anti-suspend keepalive, stale-socket watchdogs, and automatic reconnect
+          - **Headset Hot-Plug Auto-Switch & Live Phone Mic Pass-Through**: auto-switches headphones on Windows & macOS and passes PC headset mic cleanly to a secondary speaker, 3.5mm/USB-C audio cable, or HFP AG endpoint (with anti-feedback guard)
+
           ### Quick Start
           1. Launch **MirrorBridge** on Windows or macOS.
           2. Scan the **QR Code** on your phone (instant Safari/Chrome web bridge) or install **\`MirrorBridge-${TAG}-android-companion.apk\`** for zero-STT live PC text captions and wired USB mode.
-          3. On Windows, open the **BT Audio** tab to route phone AI voice into your PC headset with independent volume & **Mute BT** controls.
-          4. Press **\`Ctrl+Shift+P\`** for Privacy Shutter or **\`Ctrl+Shift+C\`** for the optional minimal floating caption overlay.
+          3. On Windows, open the **BT Audio** tab to route phone AI voice into your PC headset with independent volume & **Mute BT** controls, and pick a **Phone Mic Pass-Through** output if using an unrooted phone.
+          4. Press **\`Ctrl+Shift+P\`** for Privacy Shutter, **\`Ctrl+Shift+C\`** for floating captions, or **\`Ctrl+Shift+G\`** for Pointer Guidance Mode.
 
           > **Unsigned Binary Note:** Because this is an independent open-source release without paid Apple/Microsoft code-signing certificates, Windows SmartScreen (*More info → Run anyway*) or macOS Gatekeeper (*Right-click → Open*) may prompt on first launch. Verify downloads against \`SHA256SUMS.txt\`.
           EOF
