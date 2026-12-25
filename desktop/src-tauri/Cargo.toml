@@ -24,7 +24,7 @@ tokio = { version = "1", features = ["full"] }
 axum = { version = "0.7", features = ["ws"] }
 tower-http = { version = "0.5", features = ["cors"] }
 futures-util = "0.3"
-xcap = "0.6"
+xcap = "0.11"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 cpal = "0.15"
 mdns-sd = "0.11"
