@@ -171,10 +171,10 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
                 continue;
             }
             let Ok(id) = window.id() else {
-            continue;
-        };
-        out.push(WindowInfo {
-            id,
+                continue;
+            };
+            out.push(WindowInfo {
+                id,
                 title,
                 app_name,
                 width,
@@ -404,7 +404,7 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                     }
                     *state.last_frame_content_rect.write() = content_rect;
                     last_capture_error = None;
-                last_grid = Some(grid);
+                    last_grid = Some(grid);
                     last_pointer_rev = curr_pointer_rev;
                     let ts = now_ms();
                     last_sent_ms = ts;
@@ -435,25 +435,27 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                         }
                     }
                     last_capture_error = None;
-                             last_grid = Some(grid);
+                    last_grid = Some(grid);
                     state.frames_skipped.fetch_add(1, Ordering::Relaxed);
                 }
                 Ok(Err(err)) => {
-                                    if last_capture_error.as_deref() != Some(err.as_str()) {
-                    state.push_log("warn", "capture", err.clone());
-                    last_capture_error = Some(err);
-                }
+                    if last_capture_error.as_deref() != Some(err.as_str()) {
+                        state.push_log("warn", "capture", err.clone());
+                        last_capture_error = Some(err);
+                    }
                     *state.latest_frame.write() = None;
-                tokio::time::sleep(Duration::from_millis(750)).await;
+                    last_grid = None;
+                    tokio::time::sleep(Duration::from_millis(750)).await;
                 }
                 Err(join_err) => {
                     let err = format!("Capture worker panicked: {}", join_err);
-                if last_capture_error.as_deref() != Some(err.as_str()) {
-                    state.push_log("error", "capture", err.clone());
-                    last_capture_error = Some(err);
-                }
+                    if last_capture_error.as_deref() != Some(err.as_str()) {
+                        state.push_log("error", "capture", err.clone());
+                        last_capture_error = Some(err);
+                    }
                     *state.latest_frame.write() = None;
-                tokio::time::sleep(Duration::from_millis(750)).await;
+                    last_grid = None;
+                    tokio::time::sleep(Duration::from_millis(750)).await;
                 }
             }
 

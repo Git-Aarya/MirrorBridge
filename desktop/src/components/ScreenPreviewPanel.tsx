@@ -40,6 +40,13 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
   const fpsFill = `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, (config.fps - 1) / 14))})`;
   const qualityFill = `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, (config.jpeg_quality - 45) / 47))})`;
 
+  const waitingMessage =
+    config.capture_mode === "window"
+      ? "Waiting for the selected window. If it is closed or minimized, restore it or choose another source."
+      : config.monitor_id === null
+        ? "Capturing primary display..."
+        : "Capturing selected display...";
+
   return (
     <section className="panel preview-panel" data-glow="">
       <div className="panel-header">
@@ -69,7 +76,8 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
           <button
             className="btn-sm"
             onClick={onRefreshMonitors}
-            title="Re-scan connected displays"
+            aria-label="Refresh displays and windows"
+            title="Refresh displays and windows"
           >
             <RefreshCw size={12} />
           </button>
@@ -88,7 +96,7 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
               <Monitor size={28} style={{ opacity: 0.45, marginBottom: 8 }} />
               <div>
                 {streamingActive
-                  ? "Capturing primary display..."
+                  ? waitingMessage
                   : "Capture paused — click Resume to begin streaming"}
               </div>
             </div>
@@ -140,11 +148,9 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
 
         <div className="controls-bar">
           <div className="field">
-          <label>Capture Source</label>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <label>Capture Source</label>
             <select
               className="select-input"
-              style={{ flex: 1 }}
               aria-label="Capture source"
               value={
                 config.capture_mode === "window" && config.window_id !== null
@@ -170,12 +176,12 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
               <optgroup label="Displays">
                 <option value="display:">Primary Display (Auto)</option>
                 {config.monitor_id !== null &&
-                !monitors.some((monitor) => monitor.id === config.monitor_id) && (
-                  <option value={`display:${config.monitor_id}`} disabled>
-                    Selected display unavailable
-                  </option>
-                )}
-              {monitors.map((monitor, index) => (
+                  !monitors.some((monitor) => monitor.id === config.monitor_id) && (
+                    <option value={`display:${config.monitor_id}`} disabled>
+                      Selected display unavailable
+                    </option>
+                  )}
+                {monitors.map((monitor, index) => (
                   <option key={monitor.id} value={`display:${monitor.id}`}>
                     {monitor.is_primary ? "★ " : ""}Display {index + 1}: {monitor.name} ({monitor.width}x{monitor.height})
                   </option>
@@ -183,13 +189,13 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
               </optgroup>
               <optgroup label="Windows">
                 {config.capture_mode === "window" &&
-                config.window_id !== null &&
-                !windows.some((window) => window.id === config.window_id) && (
-                  <option value={`window:${config.window_id}`} disabled>
-                    Selected window unavailable
-                  </option>
-                )}
-              {windows.length === 0 ? (
+                  config.window_id !== null &&
+                  !windows.some((window) => window.id === config.window_id) && (
+                    <option value={`window:${config.window_id}`} disabled>
+                      Selected window unavailable
+                    </option>
+                  )}
+                {windows.length === 0 ? (
                   <option value="window:" disabled>
                     No windows available
                   </option>
@@ -203,22 +209,12 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
                 )}
               </optgroup>
             </select>
-            <button
-              type="button"
-              className="btn-sm"
-              aria-label="Refresh capture sources"
-              title="Refresh capture sources"
-              onClick={onRefreshMonitors}
-            >
-              <RefreshCw size={14} />
-            </button>
+            {config.capture_mode === "window" && (
+              <span className="hint">
+                Only the selected window is captured. If it closes or is minimized, capture pauses instead of switching to a full display.
+              </span>
+            )}
           </div>
-          {config.capture_mode === "window" && (
-            <span className="hint">
-              Only the selected window is captured. If it closes or is minimized, capture pauses instead of switching to a full display.
-            </span>
-          )}
-        </div>
 
           <div className="field">
             <label>Resolution Preset</label>
