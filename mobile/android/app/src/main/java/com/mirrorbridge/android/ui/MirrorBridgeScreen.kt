@@ -1457,6 +1457,23 @@ private fun QrUriImportDialog(
         mutableStateOf(clipboard.getText()?.text?.trim().orEmpty())
     }
     var parseError by remember { mutableStateOf<String?>(null) }
+    var showScanner by remember { mutableStateOf(false) }
+
+    if (showScanner) {
+        QrScannerDialog(
+            onDismiss = { showScanner = false },
+            onScanned = { scanned ->
+                showScanner = false
+                uriText = scanned
+                val parsed = MirrorProtocol.parseQrUri(scanned)
+                if (parsed != null) {
+                    onParsed(parsed)
+                } else {
+                    parseError = "Invalid MirrorBridge QR URI format."
+                }
+            }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1490,13 +1507,21 @@ private fun QrUriImportDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (parseError != null) {
-                    Text(
-                        text = parseError!!,
-                        style = MaterialTheme.typography.bodySmall.copy(color = StudioColors.CrimsonAlert)
-                    )
+                OutlinedButton(
+                    onClick = { showScanner = true }, border = BorderStroke(1.dp, StudioColors.AccentText.copy(alpha = 0.7f)), colors = ButtonDefaults.outlinedButtonColors(containerColor = StudioColors.AccentContainer, contentColor = StudioColors.AccentText),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(                             imageVector = Icons.Rounded.QrCode2,                             contentDescription = null,                             tint = StudioColors.AccentText,                             modifier = Modifier.size(18.dp)                         )                         Spacer(modifier = Modifier.width(8.dp))                         Text(                             "Scan QR with camera",                             fontWeight = FontWeight.SemiBold,                             color = StudioColors.AccentText                         )
                 }
+
+                if (parseError != null) {
+                Text(
+                    text = parseError!!,
+                    style = MaterialTheme.typography.bodySmall.copy(color = StudioColors.CrimsonAlert)
+                )
             }
+        }
         },
         confirmButton = {
             Button(
