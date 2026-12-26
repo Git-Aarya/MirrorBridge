@@ -8,6 +8,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use xcap::Monitor;
+#[cfg(not(target_os = "macos"))]
+use xcap::Window;
 
 const DELTA_GRID_W: usize = 48;
 const DELTA_GRID_H: usize = 27;
@@ -23,6 +25,15 @@ pub struct MonitorInfo {
     pub x: i32,
     pub y: i32,
     pub is_primary: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowInfo {
+    pub id: u32,
+    pub title: String,
+    pub app_name: String,
+    pub width: u32,
+    pub height: u32,
 }
 
 pub fn list_monitors() -> Result<Vec<MonitorInfo>, String> {
@@ -136,6 +147,81 @@ pub fn encode_frame_jpeg_with_grid(
     Ok((jpeg, out_w, out_h, content_rect))
 }
 
+pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        return crate::macos::list_windows();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let windows = Window::all().map_err(|e| format!("Failed to enumerate windows: {}", e))?;
+        let mut out = Vec::new();
+        for window in windows {
+            if window.is_minimized().unwrap_or(false) {
+                continue;
+            }
+            let width = window.width().unwrap_or(0);
+            let height = window.height().unwrap_or(0);
+            if width == 0 || height == 0 {
+                continue;
+            }
+            let title = window.title().unwrap_or_default();
+            let app_name = window.app_name().unwrap_or_default();
+            if title.trim().is_empty() && app_name.trim().is_empty() {
+                continue;
+            }
+            let Ok(id) = window.id() else {
+            continue;
+        };
+        out.push(WindowInfo {
+            id,
+                title,
+                app_name,
+                width,
+                height,
+            });
+        }
+        Ok(out)
+    }
+}
+
+fn capture_selected_window(
+    window_id: u32,
+    hide_pointer_overlay: bool,
+) -> Result<RgbaImage, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if !crate::macos::has_screenshot_manager() {
+            return Err(
+                "Single window capture needs macOS 14 or later. Choose a display instead."
+                    .to_string(),
+            );
+        }
+        return crate::macos::capture_window_image(window_id, hide_pointer_overlay);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = hide_pointer_overlay;
+        let windows = Window::all().map_err(|e| format!("Failed to enumerate windows: {}", e))?;
+        let window = windows
+            .into_iter()
+            .find(|w| w.id().ok() == Some(window_id))
+            .ok_or_else(|| {
+                "The selected window is no longer available. Choose another window or a display."
+                    .to_string()
+            })?;
+        if window.is_minimized().unwrap_or(false) {
+            return Err(
+                "The selected window is minimized. Restore it or choose another source."
+                    .to_string(),
+            );
+        }
+        window
+            .capture_image()
+            .map_err(|e| format!("Window capture failed: {}", e))
+    }
+}
+
 fn capture_selected_monitor(
     monitor_id: Option<u32>,
     hide_pointer_overlay: bool,
@@ -155,7 +241,6 @@ fn capture_selected_monitor(
         monitors
             .into_iter()
             .find(|m| m.id().ok() == Some(wanted))
-            .or_else(|| Monitor::all().ok().and_then(|v| v.into_iter().next()))
     } else {
         monitors
             .iter()
@@ -178,6 +263,7 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
         let mut rate_window_start = Instant::now();
         let mut frames_in_window: u64 = 0;
         let mut permission_warned = false;
+        let mut last_capture_error: Option<String> = None;
 
         loop {
             let tick_start = Instant::now();
@@ -235,6 +321,8 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
             permission_warned = false;
 
             let monitor_id = cfg.monitor_id;
+            let capture_mode = cfg.capture_mode.clone();
+            let window_id = cfg.window_id;
             let max_width = cfg.max_width;
             let jpeg_quality = cfg.jpeg_quality;
             let delta_skip = cfg.delta_skip_enabled;
@@ -245,8 +333,12 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                 pointer_changed || now_ms().saturating_sub(last_sent_ms) >= KEYFRAME_INTERVAL_MS;
             let pointer_grid_opt = {
                 let p = state.pointer_settings.read();
-                if p.enabled && p.send_grid_to_ai {
-                    Some((p.coord_mode.clone(), p.grid_density.clone(), p.show_ai_banner))
+                if p.enabled && p.send_grid_to_ai && cfg.capture_mode != "window" {
+                    Some((
+                        p.coord_mode.clone(),
+                        p.grid_density.clone(),
+                        p.show_ai_banner,
+                    ))
                 } else {
                     None
                 }
@@ -257,7 +349,17 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                 (p.grid_density.clone(), p.enabled && p.hide_from_capture)
             };
             let result = tokio::task::spawn_blocking(move || {
-                let img = capture_selected_monitor(monitor_id, hide_pointer_overlay)?;
+                let img = if capture_mode == "window" {
+                    match window_id {
+                        Some(id) => capture_selected_window(id, hide_pointer_overlay)?,
+                        None => {
+                            return Err("Choose a window to capture, or switch back to a display."
+                                .to_string())
+                        }
+                    }
+                } else {
+                    capture_selected_monitor(monitor_id, hide_pointer_overlay)?
+                };
                 let (live_cols, live_rows) = crate::pointer::compute_grid_dimensions(
                     img.width(),
                     img.height(),
@@ -272,18 +374,17 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                         }
                     }
                 }
-                let (jpeg, w, h, content_rect) = if let Some((ref coord_mode, _, show_banner)) =
-                    pointer_grid_opt
-                {
-                    encode_frame_jpeg_with_grid(
-                        img,
-                        max_width,
-                        jpeg_quality,
-                        Some((coord_mode.as_str(), live_cols, live_rows, show_banner)),
-                    )?
-                } else {
-                    encode_frame_jpeg_with_grid(img, max_width, jpeg_quality, None)?
-                };
+                let (jpeg, w, h, content_rect) =
+                    if let Some((ref coord_mode, _, show_banner)) = pointer_grid_opt {
+                        encode_frame_jpeg_with_grid(
+                            img,
+                            max_width,
+                            jpeg_quality,
+                            Some((coord_mode.as_str(), live_cols, live_rows, show_banner)),
+                        )?
+                    } else {
+                        encode_frame_jpeg_with_grid(img, max_width, jpeg_quality, None)?
+                    };
                 Ok((
                     Some((jpeg, w, h, content_rect)),
                     curr_grid,
@@ -302,7 +403,8 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                         }
                     }
                     *state.last_frame_content_rect.write() = content_rect;
-                    last_grid = Some(grid);
+                    last_capture_error = None;
+                last_grid = Some(grid);
                     last_pointer_rev = curr_pointer_rev;
                     let ts = now_ms();
                     last_sent_ms = ts;
@@ -332,16 +434,26 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                             ps.grid_rows = live_rows;
                         }
                     }
-                    last_grid = Some(grid);
+                    last_capture_error = None;
+                             last_grid = Some(grid);
                     state.frames_skipped.fetch_add(1, Ordering::Relaxed);
                 }
                 Ok(Err(err)) => {
-                    state.push_log("warn", "capture", err);
-                    tokio::time::sleep(Duration::from_millis(750)).await;
+                                    if last_capture_error.as_deref() != Some(err.as_str()) {
+                    state.push_log("warn", "capture", err.clone());
+                    last_capture_error = Some(err);
+                }
+                    *state.latest_frame.write() = None;
+                tokio::time::sleep(Duration::from_millis(750)).await;
                 }
                 Err(join_err) => {
-                    state.push_log("error", "capture", format!("Capture worker panicked: {}", join_err));
-                    tokio::time::sleep(Duration::from_millis(750)).await;
+                    let err = format!("Capture worker panicked: {}", join_err);
+                if last_capture_error.as_deref() != Some(err.as_str()) {
+                    state.push_log("error", "capture", err.clone());
+                    last_capture_error = Some(err);
+                }
+                    *state.latest_frame.write() = None;
+                tokio::time::sleep(Duration::from_millis(750)).await;
                 }
             }
 
