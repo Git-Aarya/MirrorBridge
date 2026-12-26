@@ -170,8 +170,11 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
             if title.trim().is_empty() && app_name.trim().is_empty() {
                 continue;
             }
-            out.push(WindowInfo {
-                id: window.id().map_err(|e| e.to_string())?,
+            let Ok(id) = window.id() else {
+            continue;
+        };
+        out.push(WindowInfo {
+            id,
                 title,
                 app_name,
                 width,
@@ -188,6 +191,12 @@ fn capture_selected_window(
 ) -> Result<RgbaImage, String> {
     #[cfg(target_os = "macos")]
     {
+        if !crate::macos::has_screenshot_manager() {
+            return Err(
+                "Single window capture needs macOS 14 or later. Choose a display instead."
+                    .to_string(),
+            );
+        }
         return crate::macos::capture_window_image(window_id, hide_pointer_overlay);
     }
     #[cfg(not(target_os = "macos"))]
@@ -254,6 +263,7 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
         let mut rate_window_start = Instant::now();
         let mut frames_in_window: u64 = 0;
         let mut permission_warned = false;
+        let mut last_capture_error: Option<String> = None;
 
         loop {
             let tick_start = Instant::now();
@@ -393,7 +403,8 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                         }
                     }
                     *state.last_frame_content_rect.write() = content_rect;
-                    last_grid = Some(grid);
+                    last_capture_error = None;
+                last_grid = Some(grid);
                     last_pointer_rev = curr_pointer_rev;
                     let ts = now_ms();
                     last_sent_ms = ts;
@@ -423,20 +434,24 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                             ps.grid_rows = live_rows;
                         }
                     }
-                    last_grid = Some(grid);
+                    last_capture_error = None;
+                             last_grid = Some(grid);
                     state.frames_skipped.fetch_add(1, Ordering::Relaxed);
                 }
                 Ok(Err(err)) => {
-                    state.push_log("warn", "capture", err);
+                                    if last_capture_error.as_deref() != Some(err.as_str()) {
+                    state.push_log("warn", "capture", err.clone());
+                    last_capture_error = Some(err);
+                }
                     *state.latest_frame.write() = None;
                 tokio::time::sleep(Duration::from_millis(750)).await;
                 }
                 Err(join_err) => {
-                    state.push_log(
-                        "error",
-                        "capture",
-                        format!("Capture worker panicked: {}", join_err),
-                    );
+                    let err = format!("Capture worker panicked: {}", join_err);
+                if last_capture_error.as_deref() != Some(err.as_str()) {
+                    state.push_log("error", "capture", err.clone());
+                    last_capture_error = Some(err);
+                }
                     *state.latest_frame.write() = None;
                 tokio::time::sleep(Duration::from_millis(750)).await;
                 }
