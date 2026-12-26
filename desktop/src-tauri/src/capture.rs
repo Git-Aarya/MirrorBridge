@@ -232,7 +232,6 @@ fn capture_selected_monitor(
         monitors
             .into_iter()
             .find(|m| m.id().ok() == Some(wanted))
-            .or_else(|| Monitor::all().ok().and_then(|v| v.into_iter().next()))
     } else {
         monitors
             .iter()
@@ -429,7 +428,8 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                 }
                 Ok(Err(err)) => {
                     state.push_log("warn", "capture", err);
-                    tokio::time::sleep(Duration::from_millis(750)).await;
+                    *state.latest_frame.write() = None;
+                tokio::time::sleep(Duration::from_millis(750)).await;
                 }
                 Err(join_err) => {
                     state.push_log(
@@ -437,7 +437,8 @@ pub fn spawn_capture_loop(state: Arc<BridgeState>) {
                         "capture",
                         format!("Capture worker panicked: {}", join_err),
                     );
-                    tokio::time::sleep(Duration::from_millis(750)).await;
+                    *state.latest_frame.write() = None;
+                tokio::time::sleep(Duration::from_millis(750)).await;
                 }
             }
 
