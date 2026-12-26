@@ -169,14 +169,27 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
             >
               <optgroup label="Displays">
                 <option value="display:">Primary Display (Auto)</option>
-                {monitors.map((monitor, index) => (
+                {config.monitor_id !== null &&
+                !monitors.some((monitor) => monitor.id === config.monitor_id) && (
+                  <option value={`display:${config.monitor_id}`} disabled>
+                    Selected display unavailable
+                  </option>
+                )}
+              {monitors.map((monitor, index) => (
                   <option key={monitor.id} value={`display:${monitor.id}`}>
                     {monitor.is_primary ? "★ " : ""}Display {index + 1}: {monitor.name} ({monitor.width}x{monitor.height})
                   </option>
                 ))}
               </optgroup>
               <optgroup label="Windows">
-                {windows.length === 0 ? (
+                {config.capture_mode === "window" &&
+                config.window_id !== null &&
+                !windows.some((window) => window.id === config.window_id) && (
+                  <option value={`window:${config.window_id}`} disabled>
+                    Selected window unavailable
+                  </option>
+                )}
+              {windows.length === 0 ? (
                   <option value="window:" disabled>
                     No windows available
                   </option>
