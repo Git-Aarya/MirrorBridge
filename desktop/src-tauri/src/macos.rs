@@ -155,13 +155,10 @@ fn build_filter(
     }
     unsafe {
         let displays = content.displays();
-        let main_id = CGMainDisplayID();
         let display = displays
             .iter()
             .find(|d| d.displayID() == display_id)
-            .or_else(|| displays.iter().find(|d| d.displayID() == main_id))
-            .or_else(|| displays.iter().next())
-            .ok_or_else(|| "No displays detected".to_string())?;
+            .ok_or_else(|| "The selected display is no longer available.".to_string())?;
 
         // ScreenCaptureKit ignores NSWindow.sharingType, so content protection alone no longer hides
         // the pointer overlay. Leave it out of the capture explicitly.
@@ -204,9 +201,6 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
             )
         };
         if !on_screen || layer != 0 || frame.size.width <= 0.0 || frame.size.height <= 0.0 {
-            continue;
-        }
-        if title.trim().is_empty() && app_name.trim().is_empty() {
             continue;
         }
         out.push(WindowInfo {
