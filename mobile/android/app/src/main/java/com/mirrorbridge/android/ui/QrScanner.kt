@@ -106,12 +106,12 @@ fun QrScannerDialog(
     val cameraProviderRef = remember { AtomicReference<ProcessCameraProvider?>(null) }
     val scannerDisposed = remember { AtomicBoolean(false) }
     DisposableEffect(analysisExecutor) {
-        onDispose { analysisExecutor.shutdown() }
+        onDispose { }
     }
     DisposableEffect(Unit) {
         onDispose {
             scannerDisposed.set(true)
-            cameraProviderRef.getAndSet(null)?.unbindAll()
+            cameraProviderRef.getAndSet(null)?.unbindAll(); analysisExecutor.shutdown()
         }
     }
     LaunchedEffect(Unit) {
