@@ -57,6 +57,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.InvertedLuminanceSource
+import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
@@ -84,17 +85,17 @@ fun QrScannerDialog(
         hasPermission = granted
         permissionDenied = !granted
     }
+    val currentOnScanned by rememberUpdatedState(onScanned)
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+
+    DisposableEffect(analysisExecutor) {
+        onDispose { analysisExecutor.shutdown() }
+    }
 
     LaunchedEffect(Unit) {
         if (!hasPermission) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
-    }
-
-    val currentOnScanned by rememberUpdatedState(onScanned)
-    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(analysisExecutor) {
-        onDispose { analysisExecutor.shutdown() }
     }
 
     DisposableEffect(lifecycleOwner, context) {
@@ -154,12 +155,6 @@ fun QrScannerDialog(
             }
         )
         return
-    }
-
-    
-    
-    DisposableEffect(analysisExecutor) {
-        onDispose { analysisExecutor.shutdown() }
     }
 
     Dialog(
@@ -302,7 +297,7 @@ private class QrCodeAnalyzer(
         }
     }
 
-    private fun decode(source: com.google.zxing.LuminanceSource): String? {
+    private fun decode(source: LuminanceSource): String? {
         return try {
             reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
         } catch (error: Exception) {
