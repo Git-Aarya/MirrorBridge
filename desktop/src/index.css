@@ -230,6 +230,13 @@ code {
   color: var(--text-primary);
 }
 
+.hint {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .brand-group {
   display: flex;
   align-items: center;
