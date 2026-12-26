@@ -1508,11 +1508,11 @@ private fun QrUriImportDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
-                        onClick = { showScanner = true },
+                        onClick = { showScanner = true }, border = BorderStroke(1.dp, StudioColors.AccentText.copy(alpha = 0.7f)), colors = ButtonDefaults.outlinedButtonColors(containerColor = StudioColors.AccentContainer, contentColor = StudioColors.AccentText),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Scan QR with camera", fontWeight = FontWeight.Bold)
+                        Icon(                             imageVector = Icons.Rounded.QrCode2,                             contentDescription = null,                             tint = StudioColors.AccentText,                             modifier = Modifier.size(18.dp)                         )                         Spacer(modifier = Modifier.width(8.dp))                         Text(                             "Scan QR with camera",                             fontWeight = FontWeight.SemiBold,                             color = StudioColors.AccentText                         )
                     }
 
                     if (parseError != null) {
