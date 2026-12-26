@@ -16,6 +16,7 @@ import type {
   DirectLiveStartRequest,
   LogEntry,
   MonitorInfo,
+  WindowInfo,
   PairingInfo,
   PreviewFrameResponse,
   SettingsPane,
@@ -27,6 +28,7 @@ export const App: React.FC = () => {
   const [pairing, setPairing] = useState<PairingInfo | null>(null);
   const [preview, setPreview] = useState<PreviewFrameResponse | null>(null);
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [windows, setWindows] = useState<WindowInfo[]>([]);
   const [audioDevices, setAudioDevices] = useState<AudioDevicesResponse>({
     inputs: [],
     outputs: [],
@@ -66,6 +68,7 @@ export const App: React.FC = () => {
   const refreshMonitors = useCallback(async () => {
     try {
       setMonitors(await bridgeApi.getMonitors());
+      setWindows(await bridgeApi.getWindows().catch(() => []));
     } catch {
       /* ignore on headless */
     }
@@ -257,6 +260,7 @@ export const App: React.FC = () => {
           <ScreenPreviewPanel
             config={telemetry.config}
             monitors={monitors}
+            windows={windows}
             preview={preview}
             framesSent={telemetry.frames_sent}
             framesSkipped={telemetry.frames_skipped}

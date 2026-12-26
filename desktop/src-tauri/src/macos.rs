@@ -5,6 +5,7 @@
 //! does NOT fail. It returns a full-size image holding only the wallpaper and our own windows, which
 //! looks like "MirrorBridge only mirrors itself". Always check permission before capturing.
 
+use crate::capture::WindowInfo;
 use crate::state::BridgeState;
 use block2::RcBlock;
 use image::RgbaImage;
@@ -61,7 +62,9 @@ pub fn request_microphone() {
 pub fn open_settings(pane: &str) -> Result<(), String> {
     let url = match pane {
         "screen" => "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-        "microphone" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+        "microphone" => {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        }
         "airplay" => "x-apple.systempreferences:com.apple.AirDrop-Handoff-Settings.extension",
         "bluetooth" => "x-apple.systempreferences:com.apple.BluetoothSettings",
         other => return Err(format!("Unknown settings page: {}", other)),
@@ -85,6 +88,7 @@ pub fn has_screenshot_manager() -> bool {
 struct CachedFilter {
     filter: Retained<SCContentFilter>,
     display_id: u32,
+    is_window: bool,
     hide_pointer_overlay: bool,
     created: Instant,
 }
@@ -104,10 +108,7 @@ fn describe(err: *mut NSError) -> String {
     }
 }
 
-fn build_filter(
-    display_id: u32,
-    hide_pointer_overlay: bool,
-) -> Result<Retained<SCContentFilter>, String> {
+fn shareable_content() -> Result<Retained<SCShareableContent>, String> {
     let (tx, rx) = mpsc::channel();
     let handler = RcBlock::new(move |content: *mut SCShareableContent, err: *mut NSError| {
         let res = unsafe { Retained::retain(content) }
@@ -124,7 +125,34 @@ fn build_filter(
         .recv_timeout(SCK_TIMEOUT)
         .map_err(|_| "ScreenCaptureKit did not list displays in time".to_string())??
         .0;
+    Ok(content)
+}
 
+fn build_filter(
+    display_id: u32,
+    is_window: bool,
+    hide_pointer_overlay: bool,
+) -> Result<Retained<SCContentFilter>, String> {
+    let content = shareable_content()?;
+    if is_window {
+        let windows = unsafe { content.windows() };
+        let window = windows
+            .iter()
+            .find(|w| unsafe { w.windowID() } == display_id)
+            .ok_or_else(|| {
+                "The selected window is no longer available. Choose another window or a display."
+                    .to_string()
+            })?;
+        if !unsafe { window.isOnScreen() } {
+            return Err(
+                "The selected window is minimized or hidden. Restore it or choose another source."
+                    .to_string(),
+            );
+        }
+        return Ok(unsafe {
+            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window)
+        });
+    }
     unsafe {
         let displays = content.displays();
         let main_id = CGMainDisplayID();
@@ -157,23 +185,75 @@ fn build_filter(
     }
 }
 
+pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
+    let content = shareable_content()?;
+    let windows = unsafe { content.windows() };
+    let mut out = Vec::new();
+    for window in windows.iter() {
+        let (id, title, app_name, frame, on_screen, layer) = unsafe {
+            (
+                window.windowID(),
+                window.title().map(|t| t.to_string()).unwrap_or_default(),
+                window
+                    .owningApplication()
+                    .map(|a| a.applicationName().to_string())
+                    .unwrap_or_default(),
+                window.frame(),
+                window.isOnScreen(),
+                window.windowLayer(),
+            )
+        };
+        if !on_screen || layer != 0 || frame.size.width <= 0.0 || frame.size.height <= 0.0 {
+            continue;
+        }
+        if title.trim().is_empty() && app_name.trim().is_empty() {
+            continue;
+        }
+        out.push(WindowInfo {
+            id,
+            title,
+            app_name,
+            width: frame.size.width.round() as u32,
+            height: frame.size.height.round() as u32,
+        });
+    }
+    Ok(out)
+}
+
+pub fn capture_window_image(
+    window_id: u32,
+    hide_pointer_overlay: bool,
+) -> Result<RgbaImage, String> {
+    capture_source(window_id, true, hide_pointer_overlay)
+}
+
 /// Captures a whole display, at native pixel resolution, including every app's windows.
 pub fn capture_display(
     monitor_id: Option<u32>,
     hide_pointer_overlay: bool,
 ) -> Result<RgbaImage, String> {
     let display_id = monitor_id.unwrap_or_else(|| CGMainDisplayID());
+    capture_source(display_id, false, hide_pointer_overlay)
+}
+
+fn capture_source(
+    display_id: u32,
+    is_window: bool,
+    hide_pointer_overlay: bool,
+) -> Result<RgbaImage, String> {
     let mut cache = FILTER.lock();
     let reusable = cache.as_ref().is_some_and(|c| {
         c.display_id == display_id
+            && c.is_window == is_window
             && c.hide_pointer_overlay == hide_pointer_overlay
             && c.created.elapsed() < FILTER_TTL
     });
     if !reusable {
         *cache = None;
         *cache = Some(CachedFilter {
-            filter: build_filter(display_id, hide_pointer_overlay)?,
+            filter: build_filter(display_id, is_window, hide_pointer_overlay)?,
             display_id,
+            is_window,
             hide_pointer_overlay,
             created: Instant::now(),
         });

@@ -3,6 +3,7 @@ import { EyeOff, Monitor, MonitorX, PauseCircle, RefreshCw, Sparkles } from "luc
 import type {
   BridgeConfig,
   MonitorInfo,
+  WindowInfo,
   PreviewFrameResponse,
   SettingsPane,
 } from "../types";
@@ -10,6 +11,7 @@ import type {
 interface Props {
   config: BridgeConfig;
   monitors: MonitorInfo[];
+  windows: WindowInfo[];
   preview: PreviewFrameResponse | null;
   framesSent: number;
   framesSkipped: number;
@@ -24,6 +26,7 @@ interface Props {
 export const ScreenPreviewPanel: React.FC<Props> = ({
   config,
   monitors,
+  windows,
   preview,
   framesSent,
   framesSkipped,
@@ -137,23 +140,72 @@ export const ScreenPreviewPanel: React.FC<Props> = ({
 
         <div className="controls-bar">
           <div className="field">
-            <label>Display Source</label>
+          <label>Capture Source</label>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <select
-              value={config.monitor_id ?? ""}
-              onChange={(e) =>
-                onPatchConfig({
-                  monitor_id: e.target.value === "" ? null : Number(e.target.value),
-                })
+              className="select-input"
+              style={{ flex: 1 }}
+              aria-label="Capture source"
+              value={
+                config.capture_mode === "window" && config.window_id !== null
+                  ? `window:${config.window_id}`
+                  : `display:${config.monitor_id ?? ""}`
               }
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value.startsWith("window:")) {
+                  onPatchConfig({
+                    capture_mode: "window",
+                    window_id: Number(value.slice("window:".length)),
+                  });
+                } else {
+                  const raw = value.slice("display:".length);
+                  onPatchConfig({
+                    capture_mode: "display",
+                    monitor_id: raw === "" ? null : Number(raw),
+                  });
+                }
+              }}
             >
-              <option value="">Primary Display (Auto)</option>
-              {monitors.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.width}×{m.height}){m.is_primary ? " ★" : ""}
-                </option>
-              ))}
+              <optgroup label="Displays">
+                <option value="display:">Primary Display (Auto)</option>
+                {monitors.map((monitor, index) => (
+                  <option key={monitor.id} value={`display:${monitor.id}`}>
+                    {monitor.is_primary ? "★ " : ""}Display {index + 1}: {monitor.name} ({monitor.width}x{monitor.height})
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Windows">
+                {windows.length === 0 ? (
+                  <option value="window:" disabled>
+                    No windows available
+                  </option>
+                ) : (
+                  windows.map((window) => (
+                    <option key={window.id} value={`window:${window.id}`}>
+                      {window.app_name ? `${window.app_name}: ` : ""}
+                      {window.title || "Untitled window"} ({window.width}x{window.height})
+                    </option>
+                  ))
+                )}
+              </optgroup>
             </select>
+            <button
+              type="button"
+              className="btn-sm"
+              aria-label="Refresh capture sources"
+              title="Refresh capture sources"
+              onClick={onRefreshMonitors}
+            >
+              <RefreshCw size={14} />
+            </button>
           </div>
+          {config.capture_mode === "window" && (
+            <span className="hint">
+              Only the selected window is captured. If it closes or is minimized, capture pauses instead of switching to a full display.
+            </span>
+          )}
+        </div>
 
           <div className="field">
             <label>Resolution Preset</label>
