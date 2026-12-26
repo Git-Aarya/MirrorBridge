@@ -1457,6 +1457,23 @@ private fun QrUriImportDialog(
         mutableStateOf(clipboard.getText()?.text?.trim().orEmpty())
     }
     var parseError by remember { mutableStateOf<String?>(null) }
+    var showScanner by remember { mutableStateOf(false) }
+
+    if (showScanner) {
+        QrScannerDialog(
+            onDismiss = { showScanner = false },
+            onScanned = { scanned ->
+                showScanner = false
+                uriText = scanned
+                val parsed = MirrorProtocol.parseQrUri(scanned)
+                if (parsed != null) {
+                    onParsed(parsed)
+                } else {
+                    parseError = "Invalid MirrorBridge QR URI format."
+                }
+            }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1490,7 +1507,15 @@ private fun QrUriImportDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (parseError != null) {
+                OutlinedButton(
+                        onClick = { showScanner = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Scan QR with camera", fontWeight = FontWeight.Bold)
+                    }
+
+                    if (parseError != null) {
                     Text(
                         text = parseError!!,
                         style = MaterialTheme.typography.bodySmall.copy(color = StudioColors.CrimsonAlert)
