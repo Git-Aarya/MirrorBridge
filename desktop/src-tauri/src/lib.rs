@@ -19,14 +19,14 @@ use audio::{list_audio_devices, AudioController, AudioDevicesResponse};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use bluetooth::{BluetoothSinkManager, BluetoothSinkStatus};
 use captions::set_overlay_visibility;
-use capture::{list_monitors, spawn_capture_loop, MonitorInfo};
+use capture::{list_monitors, list_windows, spawn_capture_loop, MonitorInfo, WindowInfo};
 use direct_live::{DirectLiveController, DirectLiveStartRequest};
 use pointer::{spawn_silent_mic_instruction_injection, sync_pointer_overlay, POINTER_WINDOW_LABEL};
 use serde::{Deserialize, Serialize};
 use server::{build_pairing_info, spawn_bridge_server, start_mdns_service, PairingInfo};
 use state::{
-    BridgeConfig, BridgeState, CaptionOverlaySettings, CaptionSnapshot, LogEntry,
-    PointerSettings, PointerSnapshot, TelemetrySnapshot, DEFAULT_BRIDGE_PORT,
+    BridgeConfig, BridgeState, CaptionOverlaySettings, CaptionSnapshot, LogEntry, PointerSettings,
+    PointerSnapshot, TelemetrySnapshot, DEFAULT_BRIDGE_PORT,
 };
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -89,6 +89,13 @@ async fn get_latest_frame(
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_windows() -> Result<Vec<WindowInfo>, String> {
+    tokio::task::spawn_blocking(list_windows)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -215,10 +222,7 @@ fn get_pointer_snapshot(app: State<'_, ManagedApp>) -> PointerSnapshot {
     app.bridge.pointer_snapshot()
 }
 
-async fn sync_pointer_voice_mute(
-    bridge: Arc<BridgeState>,
-    bluetooth: Arc<BluetoothSinkManager>,
-) {
+async fn sync_pointer_voice_mute(bridge: Arc<BridgeState>, bluetooth: Arc<BluetoothSinkManager>) {
     let want_mute = {
         let ps = bridge.pointer_settings.read();
         ps.enabled && ps.mute_ai_voice
@@ -274,11 +278,7 @@ async fn sync_pointer_voice_mute(
             bt.set_muted(&b, prev_bt_muted);
         })
         .await;
-        bridge.push_log(
-            "info",
-            "pointer",
-            "Restored previous AI voice audio state",
-        );
+        bridge.push_log("info", "pointer", "Restored previous AI voice audio state");
     }
 }
 
@@ -483,7 +483,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { .. } = event {
-                    if let Some(overlay) = window.app_handle().get_webview_window("caption-overlay") {
+                    if let Some(overlay) = window.app_handle().get_webview_window("caption-overlay")
+                    {
                         let _ = overlay.close();
                     }
                     if let Some(pointer_win) =
@@ -527,6 +528,7 @@ pub fn run() {
             regenerate_pin,
             get_latest_frame,
             get_monitors,
+            get_windows,
             get_audio_devices,
             update_config,
             set_streaming_active,

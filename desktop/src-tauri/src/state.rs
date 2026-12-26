@@ -19,6 +19,10 @@ const MAX_CAPTION_ENTRIES: usize = 24;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BridgeConfig {
     pub monitor_id: Option<u32>,
+    #[serde(default = "default_capture_mode")]
+    pub capture_mode: String,
+    #[serde(default)]
+    pub window_id: Option<u32>,
     pub fps: u32,
     pub max_width: u32,
     pub jpeg_quality: u8,
@@ -45,10 +49,16 @@ fn default_true() -> bool {
     true
 }
 
+fn default_capture_mode() -> String {
+    "display".to_string()
+}
+
 impl Default for BridgeConfig {
     fn default() -> Self {
         Self {
             monitor_id: None,
+            capture_mode: default_capture_mode(),
+            window_id: None,
             fps: 6,
             max_width: 1280,
             jpeg_quality: 74,
@@ -683,7 +693,8 @@ impl BridgeState {
         if self.direct_live.read().active {
             return (
                 "direct-live".to_string(),
-                "Direct Live active — injects silently as a native Gemini/OpenAI session message.".to_string(),
+                "Direct Live active — injects silently as a native Gemini/OpenAI session message."
+                    .to_string(),
             );
         }
         let lsposed = self
@@ -695,7 +706,8 @@ impl BridgeState {
         if lsposed {
             return (
                 "lsposed-mic".to_string(),
-                "Rooted LSPosed mic hook active — injects silently directly into AI AudioRecord.".to_string(),
+                "Rooted LSPosed mic hook active — injects silently directly into AI AudioRecord."
+                    .to_string(),
             );
         }
         let speaker_opt = self.pointer_settings.read().inject_output_device.clone();

@@ -9,6 +9,7 @@ import type {
   DirectLiveStartRequest,
   LogEntry,
   MonitorInfo,
+  WindowInfo,
   PairingInfo,
   PointerSettings,
   PointerSnapshot,
@@ -30,6 +31,8 @@ export function isTauriRuntime(): boolean {
 // Lightweight preview mock when opening Vite in a plain web browser outside Tauri
 let previewConfig: BridgeConfig = {
   monitor_id: 0,
+  capture_mode: "display",
+  window_id: null,
   fps: 6,
   max_width: 1280,
   jpeg_quality: 74,
@@ -159,6 +162,11 @@ export const bridgeApi = {
     return invoke<PreviewFrameResponse | null>("get_latest_frame", {
       sinceMs: sinceMs ?? null,
     });
+  },
+
+  async getWindows(): Promise<WindowInfo[]> {
+    if (!isTauriRuntime()) return [];
+    return invoke<WindowInfo[]>("get_windows");
   },
 
   async getMonitors(): Promise<MonitorInfo[]> {

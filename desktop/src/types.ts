@@ -1,5 +1,7 @@
 export interface BridgeConfig {
   monitor_id: number | null;
+  capture_mode: "display" | "window";
+  window_id: number | null;
   fps: number;
   max_width: number;
   jpeg_quality: number;
@@ -176,6 +178,14 @@ export interface PreviewFrameResponse {
   height: number;
   timestamp_ms: number;
   unchanged?: boolean;
+}
+
+export interface WindowInfo {
+  id: number;
+  title: string;
+  app_name: string;
+  width: number;
+  height: number;
 }
 
 export interface MonitorInfo {
