@@ -183,6 +183,12 @@ fn build_filter(
 }
 
 pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
+    if !screen_capture_allowed() {
+        return Err(
+            "Screen Recording permission is needed to list windows. Grant it in System Settings, then refresh."
+                .to_string(),
+        );
+    }
     let content = shareable_content()?;
     let windows = unsafe { content.windows() };
     let mut out = Vec::new();
